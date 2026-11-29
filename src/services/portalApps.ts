@@ -6,9 +6,15 @@
  * configured automatically. The endpoint is Bearer-authenticated with the
  * OAuth access_token (a Portal API — unlike CI-Server calls, which use the
  * id_token) and returns `{ apps: [{ slug, url, deviceName, deviceSlug }] }`.
+ *
+ * `include=self-hosted` also lists the Memories the person added to their
+ * account themselves (`source: "self-hosted"`, with `resource` and `scope`).
+ * Those are only ever picked by the person: see decideDiscovery.
  */
 
+import { checkSelfHostedUrl, type MemoryScope } from "@/lib/memoryAddress";
 import { normalizeServerUrl } from "@/utils";
+import { isSelfHostedResource } from "./selfHostedMemory";
 
 export const MEMORY_APP_SLUG = "ci-memory";
 
@@ -27,6 +33,18 @@ export interface PortalApp {
   // One Memory per device: the owning device's slug (Portal ≥ #449). Stable
   // identity for telling several Memories apart when deviceName is missing.
   deviceSlug?: string;
+  /** `urn:ci:device:<id>`: the appliance. Sent for Hub Memories too. */
+  resource?: string;
+  /** "self-hosted" for a Memory the person added themselves. */
+  source?: string;
+  /** Self-hosted only: "this-computer" for a loopback address. */
+  scope?: MemoryScope;
+}
+
+export const SELF_HOSTED_SOURCE = "self-hosted";
+
+export function isSelfHostedApp(app: { source?: string }): boolean {
+  return app.source === SELF_HOSTED_SOURCE;
 }
 
 export type PortalAppsResult =
@@ -40,7 +58,7 @@ export type PortalAppsResult =
 export function meAppsUrl(portalUrl: string, slug: string): string {
   const base = portalUrl.replace(/\/+$/, "");
 
-  return `${base}/api/users/me/apps?slug=${encodeURIComponent(slug)}`;
+  return `${base}/api/users/me/apps?slug=${encodeURIComponent(slug)}&include=${SELF_HOSTED_SOURCE}`;
 }
 
 export async function fetchPortalApps(
@@ -84,16 +102,20 @@ export async function fetchPortalApps(
 }
 
 /**
- * The user's Memory candidates: normalized URLs, deduplicated by URL. One
- * entry → auto-configure it; several (Memory installed on more than one
- * device) → the popup asks the user which to use.
+ * The user's Memory candidates: normalized URLs, deduplicated by URL.
+ *
+ * A self-hosted entry is offered only when its address passes the rules and it
+ * can be addressed; Hub entries come first from Portal, so they win a URL.
  *
  * No slug re-filter here: the Portal already matched `?slug=ci-memory` and —
  * since CI-Portal matches the canonical app *name* too — a returned instance
  * may carry a user-chosen slug like `ci-memory2` (the Hub install form's
  * exposure subdomain). Re-checking for the exact slug dropped those.
  */
-export function memoryAppsFrom(apps: PortalApp[]): PortalApp[] {
+export function memoryAppsFrom(
+  apps: PortalApp[],
+  portalUrl?: string,
+): PortalApp[] {
   const seen = new Set<string>();
   const memoryApps: PortalApp[] = [];
 
@@ -102,15 +124,80 @@ export function memoryAppsFrom(apps: PortalApp[]): PortalApp[] {
       continue;
     }
 
-    const url = normalizeServerUrl(app.url);
+    let entry: PortalApp;
+    if (isSelfHostedApp(app)) {
+      const checked = checkSelfHostedUrl(app.url, portalUrl);
+      if (!checked || !isSelfHostedResource(app.resource)) {
+        continue;
+      }
 
-    if (!url || seen.has(url)) {
+      entry = { ...app, url: checked.url, scope: checked.scope };
+    } else {
+      entry = { ...app, url: normalizeServerUrl(app.url) };
+    }
+
+    if (!entry.url || seen.has(entry.url)) {
       continue;
     }
 
-    seen.add(url);
-    memoryApps.push({ ...app, url });
+    seen.add(entry.url);
+    memoryApps.push(entry);
   }
 
   return memoryApps;
+}
+
+/** What to do with the Memories discovery found. */
+export type DiscoveryDecision =
+  | { action: "none" }
+  | { action: "offer"; apps: PortalApp[] }
+  | { action: "keep-manual" }
+  | { action: "keep-auto" }
+  | { action: "adopt"; app: PortalApp };
+
+/**
+ * Whether to configure a Memory, ask the person, or leave things alone. Only a
+ * Hub Memory is ever configured on their behalf; a self-hosted one is always
+ * their own pick, even when it is the only one.
+ */
+export function decideDiscovery(
+  memoryApps: PortalApp[],
+  current: {
+    serverURL: string;
+    serverURLSource: "auto" | "manual" | null;
+    force: boolean;
+  },
+): DiscoveryDecision {
+  const { serverURL, serverURLSource, force } = current;
+
+  if (memoryApps.length === 0) {
+    return { action: "none" };
+  }
+
+  // The person asked: show everything, even a single entry.
+  if (force) {
+    return { action: "offer", apps: memoryApps };
+  }
+
+  // A deliberate manual choice is never touched or second-guessed. When it is
+  // gone (a self-hosted Memory Portal no longer addresses), ask again.
+  if (serverURLSource === "manual") {
+    return serverURL
+      ? { action: "keep-manual" }
+      : { action: "offer", apps: memoryApps };
+  }
+
+  const hubApps = memoryApps.filter((app) => !isSelfHostedApp(app));
+
+  // The auto-configured server is still one of the user's Hub Memories.
+  if (serverURL && hubApps.some((app) => app.url === serverURL)) {
+    return { action: "keep-auto" };
+  }
+
+  if (hubApps.length === 1) {
+    return { action: "adopt", app: hubApps[0] };
+  }
+
+  // Several, or only self-hosted ones: the popup asks.
+  return { action: "offer", apps: memoryApps };
 }

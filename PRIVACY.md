@@ -115,7 +115,10 @@ without error reporting compiled in do not show the switch and never report.
 
 All captured data is transmitted over HTTPS to the Companion Memory server
 associated with your account, or to a server URL you set manually under
-**Settings**. You or your organization own and operate that server.
+**Settings**. A Memory on this same computer may use plain HTTP, which never
+leaves the machine. A Memory you added to your account yourself (self-hosted)
+is only used after you choose it, seeing its address. You or your organization
+own and operate that server.
 Retention, deletion, and access controls are governed by that server, not by
 the extension or by Lifescope.
 
@@ -127,7 +130,10 @@ password is entered on the Portal's own page and is never visible to the
 extension.
 
 The extension stores the resulting tokens in extension storage and sends the
-identity token as a `Bearer` header to your Memory server. It reads **no
+identity token as a `Bearer` header to your Memory server. For a self-hosted
+Memory the token is addressed to that Memory alone; if the Memory issues a
+capture-only key, the extension stores it in extension storage, sends it only
+to that Memory, and deletes it when you sign out or switch. It reads **no
 cookies** — the `cookies` permission was removed when this flow replaced the
 previous cookie/CSRF login.
 
@@ -145,6 +151,7 @@ previous cookie/CSRF login.
 | `contextMenus` | Add the right-click "save highlight" item |
 | `alarms` | Schedule background sync without keeping the worker awake |
 | Host access — CI domains | Reach the Portal and your Memory server |
+| Optional host access — `https://*/*`, `localhost`, `127.0.0.1`, `[::1]` | Not granted at install. Asked, for one address, when you choose a self-hosted Memory or type a Memory address, so the extension can send your captures there |
 | Host access — `<all_urls>` content script | A lightweight script reports scroll depth and the page meta description on request. It stores nothing and does not read page text or HTML. Site profiles are separate and run only on their 14 declared match patterns. |
 
 ## 7. Your controls

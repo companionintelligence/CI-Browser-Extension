@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { useDispatch } from "react-redux";
 import { Field, Input } from "@ci/shadcn";
-import { setState, saveUserSettings } from "@/store/ciStateSlice";
-import { normalizeServerUrl, parseUrl } from "@/utils";
+import { checkTypedAddress } from "@/lib/memoryAddress";
+import { isSignedIn } from "@/services/selfHostedMemory";
+import { parseUrl } from "@/utils";
 import { copy } from "../copy";
 import { useRouter } from "../routes";
 import { useCiState } from "../hooks/useCiState";
+import { useConnectMemory } from "../hooks/useConnectMemory";
 import { PopupShell } from "../components/PopupShell";
 import { BrandButton } from "../components/BrandButton";
 import { Banner } from "../components/Banner";
@@ -19,36 +20,36 @@ import { Banner } from "../components/Banner";
  * only chooses where a signed-in browser saves.
  */
 export function MemoryAddressScreen() {
-  const dispatch = useDispatch();
   const { pop } = useRouter();
-  const { accessToken, serverURL } = useCiState();
-  const signedIn = !!accessToken;
+  const ciState = useCiState();
+  const { serverURL } = ciState;
+  const signedIn = isSignedIn(ciState);
+  const { connectAddress } = useConnectMemory();
   const [draft, setDraft] = useState(serverURL);
   const [invalid, setInvalid] = useState(false);
+  const [deniedHost, setDeniedHost] = useState<string | null>(null);
   const [savedAddress, setSavedAddress] = useState<string | null>(null);
 
   const save = () => {
-    const normalized = normalizeServerUrl(draft);
-    if (!normalized || !parseUrl(normalized)) {
+    const address = checkTypedAddress(draft);
+    setDeniedHost(null);
+    if (!address) {
       setInvalid(true);
 
       return;
     }
 
     setInvalid(false);
-    dispatch(
-      setState({
-        serverURL: normalized,
-        serverURLSource: "manual",
-        discoveryHint: null,
-        memoryAppChoices: null,
-      }),
-    );
-    dispatch(saveUserSettings());
-    browser.runtime
-      .sendMessage({ action: "CHECK_AUTH_STATUS" })
+    // First thing in this click: ask for access to the address.
+    connectAddress(address)
+      .then((result) => {
+        if (result === "saved") {
+          setSavedAddress(address);
+        } else {
+          setDeniedHost(parseUrl(address)?.host ?? address);
+        }
+      })
       .catch(console.error);
-    setSavedAddress(normalized);
   };
 
   const savedHost = savedAddress
@@ -72,6 +73,7 @@ export function MemoryAddressScreen() {
           onChange={(e) => {
             setDraft(e.target.value);
             setSavedAddress(null);
+            setDeniedHost(null);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -90,6 +92,12 @@ export function MemoryAddressScreen() {
           </Field.Description>
         )}
       </Field>
+
+      {deniedHost && (
+        <Banner tone="warning" className="w-full">
+          {copy.manual.denied(deniedHost)}
+        </Banner>
+      )}
 
       {savedHost ? (
         <>

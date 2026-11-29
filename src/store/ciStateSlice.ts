@@ -8,6 +8,10 @@ import type { ScrapeConsent } from "@/lib/scrapeSettings";
 import type { DataCategory } from "@/scrape/types";
 import { parseUrl, normalizeServerUrl } from "@/utils";
 import { DEFAULT_PORTAL_URL } from "@/services/portalConfig";
+import { CAPTURE_KEY_STORAGE } from "@/services/captureKey";
+import type { MemoryConnectError } from "@/services/memoryConnection";
+import type { PortalApp } from "@/services/portalApps";
+import type { SelfHostedMemory } from "@/services/selfHostedMemory";
 
 export const loadUserSettings = createAsyncThunk(
   "ciState/loadUserSettings",
@@ -34,7 +38,16 @@ export const loadUserSettings = createAsyncThunk(
       "portalIssuer",
       "oidcTokens",
       "firstRunPending",
+      "selfHostedMemory",
+      CAPTURE_KEY_STORAGE,
     ]);
+
+    // Only which Memory a capture key is for reaches the store, never the key.
+    const captureKey = settings[CAPTURE_KEY_STORAGE] as
+      | { url?: string; key?: string }
+      | undefined;
+    delete settings[CAPTURE_KEY_STORAGE];
+    settings.captureKeyUrl = captureKey?.key ? captureKey.url : null;
 
     // One-time migration: the pre-rename `serverDomain` key held a bare host;
     // `serverURL` always carries a protocol.
@@ -162,9 +175,16 @@ interface CiState {
   // Memory candidates needing a user decision (Memory installed on several
   // devices and no valid serverURL); transient, not persisted — discovery
   // repopulates it after a service-worker restart.
-  memoryAppChoices:
-    | { slug: string; url: string; deviceName?: string; deviceSlug?: string }[]
-    | null;
+  memoryAppChoices: PortalApp[] | null;
+  /**
+   * A self-hosted Memory the person picked. Applies only while serverURL is
+   * its address (services/selfHostedMemory).
+   */
+  selfHostedMemory: SelfHostedMemory | null;
+  /** The address a capture key is held for. Transient; see captureKey.ts. */
+  captureKeyUrl: string | null;
+  /** Why connecting a picked Memory failed. Transient. */
+  memoryConnectError: MemoryConnectError | null;
   settingsLoaded: boolean;
   autoSyncEnabled: boolean;
   siteBlacklist: string[];
@@ -214,6 +234,9 @@ export const ciStateSlice = createSlice({
     portalIssuer: null,
     discoveryHint: null,
     memoryAppChoices: null,
+    selfHostedMemory: null,
+    captureKeyUrl: null,
+    memoryConnectError: null,
     settingsLoaded: false,
     autoSyncEnabled: false,
     siteBlacklist: [],
@@ -394,6 +417,7 @@ export const ciStateSlice = createSlice({
           scrapeConsent: state.scrapeConsent,
           serverURL: state.serverURL,
           serverURLSource: state.serverURLSource,
+          selfHostedMemory: state.selfHostedMemory,
           portalUrl: state.portalUrl,
           firstRunPending: state.firstRunPending,
         }),

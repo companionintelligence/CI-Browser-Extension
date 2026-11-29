@@ -1,23 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
-import { Badge, Button, Spinner, useToast } from "@ci/shadcn";
+import { Badge, Button, Spinner, cn, useToast } from "@ci/shadcn";
 import { ChevronRight, Database } from "@ci/shadcn/icons";
 import { setState, saveUserSettings } from "@/store/ciStateSlice";
+import { isSelfHostedApp, type PortalApp } from "@/services/portalApps";
+import { clearPendingConnection } from "@/services/selfHostedMemory";
 import { parseUrl } from "@/utils";
 import { copy } from "../copy";
 import type { useAuth } from "../hooks/useAuth";
 import { useCiState } from "../hooks/useCiState";
+import { useConnectMemory } from "../hooks/useConnectMemory";
+import { Banner } from "../components/Banner";
 import { PopupShell } from "../components/PopupShell";
 import { StepDots } from "../components/StepDots";
 
-type Choice = {
-  slug: string;
-  url: string;
-  deviceName?: string;
-  deviceSlug?: string;
-};
+/** A self-hosted connect may need a sign-in; rows free up again after this. */
+const CONNECT_TIMEOUT_MS = 30_000;
 
-const choiceTitle = (choice: Choice) =>
+const choiceTitle = (choice: PortalApp) =>
   choice.deviceName ??
   choice.deviceSlug ??
   parseUrl(choice.url)?.host ??
@@ -35,8 +35,17 @@ export function PickMemoryScreen({
 }) {
   const dispatch = useDispatch();
   const { toast } = useToast();
-  const { memoryAppChoices, serverURL } = useCiState();
+  const { memoryAppChoices, serverURL, memoryConnectError } = useCiState();
+  const { connectSelfHosted } = useConnectMemory();
   const [savingUrl, setSavingUrl] = useState<string | null>(null);
+  const [deniedHost, setDeniedHost] = useState<string | null>(null);
+
+  // The background reports a failed connect through state: free the rows.
+  useEffect(() => {
+    if (memoryConnectError) {
+      setSavingUrl(null);
+    }
+  }, [memoryConnectError]);
 
   const choices = [...(memoryAppChoices ?? [])].sort((a, b) => {
     if (a.url === serverURL) {
@@ -55,14 +64,38 @@ export function PickMemoryScreen({
   // never throws here — success shows as this screen unmounting when the
   // background clears memoryAppChoices. The timeout covers a dead background
   // so the rows can't stay disabled behind a spinner forever.
-  const choose = (choice: Choice) => {
+  const choose = (choice: PortalApp) => {
     setSavingUrl(choice.url);
+    setDeniedHost(null);
+
+    // A self-hosted Memory needs access to its address and a token addressed
+    // to it. connectSelfHosted asks for access first, inside this click.
+    if (isSelfHostedApp(choice)) {
+      connectSelfHosted(choice)
+        .then((result) => {
+          if (result === "denied") {
+            setSavingUrl(null);
+            setDeniedHost(parseUrl(choice.url)?.host ?? choice.url);
+          }
+        })
+        .catch((error) => {
+          console.error(error);
+          setSavingUrl(null);
+        });
+      setTimeout(() => setSavingUrl(null), CONNECT_TIMEOUT_MS);
+
+      return;
+    }
+
+    void clearPendingConnection();
     dispatch(
       setState({
         serverURL: choice.url,
         serverURLSource: "manual",
+        selfHostedMemory: null,
         memoryAppChoices: null,
         discoveryHint: null,
+        memoryConnectError: null,
       }),
     );
     dispatch(saveUserSettings());
@@ -74,8 +107,17 @@ export function PickMemoryScreen({
   };
 
   const keepCurrent = () => {
-    dispatch(setState({ memoryAppChoices: null }));
+    void clearPendingConnection();
+    dispatch(setState({ memoryAppChoices: null, memoryConnectError: null }));
   };
+
+  const error = deniedHost
+    ? copy.pick.denied(deniedHost)
+    : memoryConnectError === "refused"
+      ? copy.pick.refused
+      : memoryConnectError
+        ? copy.pick.connectFailed
+        : null;
 
   const currentHost = serverURL
     ? (parseUrl(serverURL)?.host ?? serverURL)
@@ -113,12 +155,19 @@ export function PickMemoryScreen({
       bodyClassName="min-h-[360px]"
     >
       <h2 className="text-lg leading-tight font-semibold">{copy.pick.title}</h2>
-      <p className="text-xs text-muted-foreground">{copy.pick.body}</p>
+      <p className="text-xs text-muted-foreground">
+        {choices.some(isSelfHostedApp)
+          ? copy.pick.bodySelfHosted
+          : copy.pick.body}
+      </p>
+
+      {error && <Banner tone="warning">{error}</Banner>}
 
       <div className="flex flex-col gap-2">
         {choices.map((choice) => {
           const isCurrent = choice.url === serverURL;
           const host = parseUrl(choice.url)?.host ?? choice.url;
+          const selfHosted = isSelfHostedApp(choice);
 
           return (
             <Button
@@ -140,18 +189,35 @@ export function PickMemoryScreen({
                 />
               )}
               <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-                <span
-                  className="w-full truncate text-sm leading-snug font-medium"
-                  title={choiceTitle(choice)}
-                >
-                  {choiceTitle(choice)}
+                <span className="flex w-full min-w-0 items-center gap-1.5">
+                  <span
+                    className="min-w-0 truncate text-sm leading-snug font-medium"
+                    title={choiceTitle(choice)}
+                  >
+                    {choiceTitle(choice)}
+                  </span>
+                  {selfHosted && (
+                    <Badge variant="outline" className="shrink-0">
+                      {copy.pick.selfHosted}
+                    </Badge>
+                  )}
                 </span>
+                {/* A self-hosted address is shown whole: it is what the
+                    person checks before choosing it. */}
                 <span
-                  className="w-full truncate text-xs leading-snug text-muted-foreground"
+                  className={cn(
+                    "w-full text-xs leading-snug text-muted-foreground",
+                    selfHosted ? "break-all" : "truncate",
+                  )}
                   title={choice.url}
                 >
-                  {host}
+                  {selfHosted ? choice.url : host}
                 </span>
+                {selfHosted && choice.scope === "this-computer" && (
+                  <span className="text-xs leading-snug text-muted-foreground">
+                    {copy.pick.thisComputer}
+                  </span>
+                )}
               </span>
               {isCurrent ? (
                 <Badge variant="secondary">{copy.pick.current}</Badge>

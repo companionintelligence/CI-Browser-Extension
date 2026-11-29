@@ -4,6 +4,7 @@ import { defineConfig } from "wxt";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react-swc";
 
+import { OPTIONAL_MEMORY_ORIGINS } from "./src/lib/memoryAddress";
 import { firefoxOptionalDisclosures } from "./src/scrape/disclosure";
 import { SCRAPE_PROFILES } from "./src/scrape/profiles";
 
@@ -60,6 +61,14 @@ export default defineConfig({
           ]
         : []),
     ],
+    // A person's own Memory can live anywhere they run it (their own domain, a
+    // tailnet name, this computer). Nothing here is granted at install: the
+    // popup asks for the one origin the person picks or types, from their
+    // click (src/lib/originAccess.ts). MV2 has no separate host list, and wxt
+    // drops `optional_host_permissions` there.
+    ...(env.manifestVersion === 2
+      ? { optional_permissions: OPTIONAL_MEMORY_ORIGINS }
+      : { optional_host_permissions: OPTIONAL_MEMORY_ORIGINS }),
     permissions: [
       "alarms",
       "bookmarks",

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Self-hosted Memories.** A Memory you added to your CI-Portal account
+  yourself (docker compose, Memory Desktop, your own domain or tailnet) is
+  listed with its address and a "Self-hosted" label. It is never chosen for
+  you. Choosing it asks the browser for that one address, addresses the sign-in
+  to that Memory, and keeps a capture-only key from it when the Memory offers
+  one, so saving continues after the sign-in expires.
+- **Optional host access** (`https://*/*` and this computer's loopback),
+  requested only for the address you pick or type. A typed address is asked for
+  too.
 - **A connected step.** The first sign-in now ends on a one-time "You're
   connected" card: what gets saved, a pause control, and ignored sites. "Got
   it" dismisses it for good.
@@ -14,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sign-in. CI-Portal sign-in still applies.
 
 ### Changed
+- **A typed Memory address must be https.** Plain http is accepted only for this
+  computer (`localhost`, `127.0.0.1`, `[::1]`). Addresses saved before keep
+  working.
 - **Clearer first run.** Welcome says what you need and defines Memory, and it
   links to create a CI-Portal account. Error reports are disclosed there, with a
   link to Privacy & settings.

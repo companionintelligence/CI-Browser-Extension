@@ -256,6 +256,7 @@ request.
 | `contextMenus` | Add the right-click "save highlight" item. |
 | `alarms` | Schedule background sync without keeping the service worker awake. |
 | Host access — `*.companionintelligence.com`, `*.companionintel.com`, `*.ci.computer` | Reach the user's Companion Portal (sign-in, server discovery) and their Memory server (uploads). |
+| Optional host access — `https://*/*`, `http://127.0.0.1/*`, `http://[::1]/*`, `http://localhost/*` | The user's own Memory server can be anywhere they run it: their own domain, a private network name, or this computer. Nothing is granted at install. When the user picks a self-hosted Memory from their account, or types a Memory address, the popup requests that one origin from their click, to upload their data there. The broad `https://*/*` pattern is only the set those single-origin requests are drawn from. |
 | Host access — `<all_urls>` content script | A lightweight script reports scroll depth and the page `<meta name="description">` when the extension asks. It stores nothing and does not read page text or HTML. Highlight capture is handled by the background script from the context-menu event, not by this script. |
 | Host access — 14 site-profile match patterns | The supported-site profiles listed in the description. Each runs only on its own domain. |
 

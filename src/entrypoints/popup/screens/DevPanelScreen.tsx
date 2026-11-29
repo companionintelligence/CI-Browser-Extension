@@ -9,6 +9,7 @@ import {
   CUSTOM_PORTAL_ID,
   portalEnvironmentForUrl,
 } from "@/lib/portalEnvironments";
+import { isSignedIn } from "@/services/selfHostedMemory";
 import { copy } from "../copy";
 import { useCiState } from "../hooks/useCiState";
 import { PopupShell } from "../components/PopupShell";
@@ -17,8 +18,9 @@ import { Banner } from "../components/Banner";
 /** Hidden panel (7 title clicks / Alt+Shift+Period); reachable signed out. */
 export function DevPanelScreen({ queued }: { queued: number }) {
   const dispatch = useDispatch();
-  const { portalUrl, serverURL, serverURLSource, deviceId, accessToken } =
-    useCiState();
+  const ciState = useCiState();
+  const { portalUrl, serverURL, serverURLSource, deviceId } = ciState;
+  const signedIn = isSignedIn(ciState);
 
   const activePreset = portalEnvironmentForUrl(portalUrl);
   const [selectedPortalId, setSelectedPortalId] = useState(
@@ -48,13 +50,13 @@ export function DevPanelScreen({ queued }: { queued: number }) {
       return;
     }
 
-    if (accessToken && !window.confirm("Switch Portal and sign out?")) {
+    if (signedIn && !window.confirm("Switch Portal and sign out?")) {
       setSelectedPortalId(activePreset?.id ?? CUSTOM_PORTAL_ID);
 
       return;
     }
 
-    if (accessToken) {
+    if (signedIn) {
       try {
         await browser.runtime.sendMessage({ action: "SIGN_OUT" });
       } catch (error) {
@@ -73,7 +75,9 @@ export function DevPanelScreen({ queued }: { queued: number }) {
         discoveryHint: null,
         serverURL: "",
         serverURLSource: null,
+        selfHostedMemory: null,
         memoryAppChoices: null,
+        memoryConnectError: null,
       }),
     );
     dispatch(saveUserSettings());

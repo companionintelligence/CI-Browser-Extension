@@ -60,7 +60,9 @@ export const copy = {
     label: "Memory address",
     placeholder: "https://memory.example.com",
     helper: "Use this if your Memory isn't listed in your CI-Portal.",
-    invalid: "Enter a full web address starting with https://",
+    invalid: "Enter an https:// address. http:// works only for this computer.",
+    denied: (host: string) =>
+      `Allow access to ${host} to save this address, then save again.`,
   },
   memoryAddress: {
     ownMemory: "I run my own Memory",
@@ -90,6 +92,15 @@ export const copy = {
     signOut: "Not you? Sign out",
     failed: "Couldn't switch Memory. Try again.",
     connected: (host: string) => `Connected to ${host}`,
+    selfHosted: "Self-hosted",
+    thisComputer: "Only on this computer",
+    bodySelfHosted:
+      "A self-hosted Memory is one you added yourself. Check its address before you choose it: this browser saves your activity there.",
+    denied: (host: string) =>
+      `Allow access to ${host} to use that Memory, then choose it again.`,
+    refused:
+      "CI-Portal won't connect this browser to that Memory. Check that it's still on your account.",
+    connectFailed: "Couldn't connect to that Memory. Try again.",
   },
   verdict: {
     ok: "Up to date",
@@ -259,8 +270,11 @@ export const copy = {
     telemetrySub:
       "Anonymous crash reports. Never includes page addresses or content.",
     memorySub: "Change or find your Memory",
+    // Shorter: the "Self-hosted" badge takes the room.
+    memorySubSelfHosted: "Change Memory",
     memoryAuto: "Auto",
     memoryManual: "Manual",
+    memorySelfHosted: "Self-hosted",
     memoryNone: "Not connected",
     saveAddress: "Save address",
     addressSaved: "Memory address saved",
