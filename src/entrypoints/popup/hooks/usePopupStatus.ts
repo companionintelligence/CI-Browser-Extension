@@ -1,3 +1,4 @@
+import { isSignedIn } from "@/services/selfHostedMemory";
 import { copy } from "../copy";
 import { relativeTime } from "../lib/formatters";
 import type { DotTone } from "../components/StatusDot";
@@ -25,6 +26,7 @@ export function usePopupStatus({
   queued: number;
   authError: string | null;
 }): PopupStatus {
+  const ciState = useCiState();
   const {
     historySyncInProgress,
     historySyncProgress,
@@ -35,7 +37,7 @@ export function usePopupStatus({
     syncHistoryLogs,
     serverURL,
     accessToken,
-  } = useCiState();
+  } = ciState;
 
   if (accessToken && authError) {
     return {
@@ -59,7 +61,7 @@ export function usePopupStatus({
     };
   }
 
-  if (accessToken && serverURL && !deviceId) {
+  if (isSignedIn(ciState) && serverURL && !deviceId) {
     if (deviceSetupError) {
       return {
         tone: "err",

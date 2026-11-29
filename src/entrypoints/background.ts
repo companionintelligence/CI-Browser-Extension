@@ -51,21 +51,22 @@ import {
   CALLBACK_PAGE_OWNERSHIP_MS,
   finishOidcCallback,
   finishStoredCallback,
-  getIdToken,
   isOidcCallbackUrl,
   loadTokens,
   recordAuthFailure,
   signIn,
-  signInSilently,
   signOut,
   type PreparedAuthorize,
 } from "@/services/oidcAuth";
 import { portalOidcConfig } from "@/services/portalConfig";
 import {
+  decideDiscovery,
   fetchPortalApps,
   memoryAppsFrom,
   NO_MEMORY_HINT,
 } from "@/services/portalApps";
+import { createMemoryConnection } from "@/services/memoryConnection";
+import { selfHostedFor } from "@/services/selfHostedMemory";
 import bowser from "bowser";
 import type { ScrapeResult } from "@/scrape/types";
 import {
@@ -214,13 +215,30 @@ function oidcConfig() {
   return portalOidcConfig({ portalUrl, portalIssuer });
 }
 
+// Resolves once the persisted settings are in the store. Anything that picks a
+// credential or drops a Memory choice waits for it, or it would judge by the
+// defaults.
+let settingsReady: Promise<unknown> = Promise.resolve();
+
+// Which credential goes to the Memory in use, and self-hosted connections.
+const memoryConnection = createMemoryConnection({
+  getState: () => store.getState().ciState,
+  update: (patch) => {
+    store.dispatch(setState(patch));
+    store.dispatch(saveUserSettings());
+  },
+  config: oidcConfig,
+  keyName: () => `Companion browser extension · ${getDeviceInfo().device_name}`,
+});
+
 // Ask the Portal where the user's Memory (ci-memory) app runs and auto-set
 // serverURL from it. Never throws and never fails a sign-in: on any miss it
 // leaves serverURL alone and, when none is configured, surfaces a hint in the
 // popup instead. A manually-set serverURL (serverURLSource "manual") is never
 // overwritten. When Memory runs on several devices and there is no valid
 // choice yet, the candidates go to memoryAppChoices and the popup asks the
-// user which to use.
+// user which to use. A self-hosted Memory is only ever offered there: see
+// decideDiscovery.
 //
 // `force` (popup "Check again" / Settings "Find my Memory") re-asks the Portal
 // on the user's behalf: every candidate goes to memoryAppChoices — even a
@@ -238,82 +256,91 @@ async function discoverMemoryServer(
       return;
     }
 
-    const { portalUrl, serverURL, serverURLSource } = store.getState().ciState;
+    const { portalUrl, serverURL, serverURLSource, memoryConnectError } =
+      store.getState().ciState;
+    // Asking again starts over; otherwise a refused pick keeps the list up so
+    // the popup can say why.
+    const keepList = !force && !!memoryConnectError;
+    if (force) {
+      store.dispatch(setState({ memoryConnectError: null }));
+    }
+
     const result = await fetchPortalApps(portalUrl, accessToken);
 
     if (result.status === "ok") {
-      const memoryApps = memoryAppsFrom(result.apps);
+      const decision = decideDiscovery(memoryAppsFrom(result.apps, portalUrl), {
+        serverURL,
+        serverURLSource,
+        force,
+      });
 
-      if (memoryApps.length === 0) {
-        store.dispatch(
-          setState({
-            memoryAppChoices: null,
-            // Forced checks always report back; the passive path stays quiet
-            // when a server is already configured.
-            discoveryHint: serverURL && !force ? null : NO_MEMORY_HINT,
-          }),
-        );
+      switch (decision.action) {
+        case "none":
+          store.dispatch(
+            setState({
+              memoryAppChoices: null,
+              // Forced checks always report back; the passive path stays quiet
+              // when a server is already configured.
+              discoveryHint: serverURL && !force ? null : NO_MEMORY_HINT,
+            }),
+          );
 
-        return;
+          return;
+
+        case "keep-manual":
+          if (!keepList) {
+            store.dispatch(setState({ memoryAppChoices: null }));
+          }
+
+          return;
+
+        case "keep-auto":
+          store.dispatch(
+            setState(
+              keepList
+                ? { discoveryHint: null }
+                : { memoryAppChoices: null, discoveryHint: null },
+            ),
+          );
+
+          return;
+
+        case "adopt":
+          console.log(
+            "[CI] Memory server discovered via portal:",
+            decision.app.url,
+          );
+          store.dispatch(
+            setState({
+              serverURL: decision.app.url,
+              serverURLSource: "auto",
+              selfHostedMemory: null,
+              memoryAppChoices: null,
+              discoveryHint: null,
+            }),
+          );
+          store.dispatch(saveUserSettings());
+
+          return;
+
+        case "offer":
+          // Several devices run Memory and none is configured (or the old auto
+          // choice vanished), only self-hosted ones exist, or the user asked.
+          console.log(
+            "[CI] Asking the user which Memory:",
+            decision.apps.map(
+              (app) => `${app.url} (${app.deviceName ?? "unknown"})`,
+            ),
+          );
+          store.dispatch(
+            setState({
+              memoryAppChoices: decision.apps,
+              discoveryHint: null,
+            }),
+          );
+
+          return;
       }
-
-      if (force) {
-        console.log(
-          "[CI] Forced Memory re-discovery; offering choices:",
-          memoryApps.map((app) => app.url),
-        );
-        store.dispatch(
-          setState({ memoryAppChoices: memoryApps, discoveryHint: null }),
-        );
-
-        return;
-      }
-
-      // A deliberate manual choice is never touched or second-guessed.
-      if (serverURL && serverURLSource === "manual") {
-        store.dispatch(setState({ memoryAppChoices: null }));
-
-        return;
-      }
-
-      // The auto-configured server is still one of the user's Memory apps.
-      if (serverURL && memoryApps.some((app) => app.url === serverURL)) {
-        store.dispatch(
-          setState({ memoryAppChoices: null, discoveryHint: null }),
-        );
-
-        return;
-      }
-
-      if (memoryApps.length === 1) {
-        console.log(
-          "[CI] Memory server discovered via portal:",
-          memoryApps[0].url,
-        );
-        store.dispatch(
-          setState({
-            serverURL: memoryApps[0].url,
-            serverURLSource: "auto",
-            memoryAppChoices: null,
-            discoveryHint: null,
-          }),
-        );
-        store.dispatch(saveUserSettings());
-
-        return;
-      }
-
-      // Several devices run Memory and none is configured (or the old auto
-      // choice vanished) — let the user pick in the popup.
-      console.log(
-        "[CI] Multiple Memory apps found; asking the user:",
-        memoryApps.map((app) => `${app.url} (${app.deviceName ?? "unknown"})`),
-      );
-      store.dispatch(
-        setState({ memoryAppChoices: memoryApps, discoveryHint: null }),
-      );
-
-      return;
     }
 
     // unsupported / unauthorized / error: keep whatever is configured; hint
@@ -334,19 +361,20 @@ async function discoverMemoryServer(
   }
 }
 
-// Resolve the Bearer for CI-Server: prefer the portal OIDC **id_token** — the
-// JWKS-signed JWT CI-Server's `/api/v1/*` routes validate. The opaque OAuth
-// access_token is NOT usable here (CI-Server's jwtVerify rejects it; this was the
-// Phase 3 blocker fixed by getIdToken in #51). Falls back to a legacy CI-Server
-// token still mirrored in Redux during the migration. Returns null when there is
-// no usable session (or the id_token has expired — the user re-authorizes).
-async function resolveServerToken(): Promise<string | null> {
-  const idToken = await getIdToken(oidcConfig());
-  if (idToken) {
-    return idToken;
-  }
+// Resolve the Bearer for CI-Server at `serverURL` (default: the one in use):
+// the portal OIDC **id_token** — the JWKS-signed JWT CI-Server's `/api/v1/*`
+// routes validate. The opaque OAuth access_token is NOT usable here (CI-Server's
+// jwtVerify rejects it; this was the Phase 3 blocker fixed by getIdToken in
+// #51). Falls back to a legacy CI-Server token still mirrored in Redux during
+// the migration. A self-hosted Memory gets its capture key, or an id_token
+// addressed to it, and nothing else ever gets either (memoryConnection).
+// Returns null when there is no usable credential.
+async function resolveServerToken(serverURL?: string): Promise<string | null> {
+  await settingsReady;
 
-  return store.getState().ciState.accessToken ?? null;
+  return memoryConnection.serverToken(
+    serverURL ?? store.getState().ciState.serverURL,
+  );
 }
 
 // Central capture transport: every browser-activity write goes through here to
@@ -377,7 +405,7 @@ async function postBrowserCaptures(
     return;
   }
 
-  const token = await resolveServerToken();
+  const token = await resolveServerToken(serverURL);
   if (!token) {
     throw new Error("No access token available for capture upload");
   }
@@ -389,7 +417,16 @@ async function postBrowserCaptures(
       )
     : allowed;
 
-  await sendBrowserCaptures(serverURL, token, batch);
+  try {
+    await sendBrowserCaptures(serverURL, token, batch);
+  } catch (error) {
+    // A revoked capture key: stop using it. The caller queues the batch.
+    if (error instanceof Error && /HTTP 401\b/.test(error.message)) {
+      await memoryConnection.noteRejected(serverURL, token);
+    }
+
+    throw error;
+  }
 }
 
 // Apply the ignore list to an outgoing batch. See @/lib/captureFilter for why
@@ -466,7 +503,7 @@ async function flushIngestFinish(): Promise<void> {
     return;
   }
 
-  const token = await resolveServerToken();
+  const token = await resolveServerToken(serverURL);
   if (!token) {
     return;
   }
@@ -685,7 +722,7 @@ async function getDeviceId(): Promise<string> {
 async function updateDeviceLastSeen(deviceId: string): Promise<void> {
   try {
     const { serverURL } = store.getState().ciState;
-    const token = await resolveServerToken();
+    const token = await resolveServerToken(serverURL);
 
     if (!token || !serverURL) {
       return;
@@ -713,7 +750,7 @@ async function updateDeviceLastSeen(deviceId: string): Promise<void> {
 async function fetchDeviceFromServer(): Promise<string | null> {
   try {
     const { serverURL } = store.getState().ciState;
-    const token = await resolveServerToken();
+    const token = await resolveServerToken(serverURL);
 
     if (!token) {
       return null;
@@ -799,7 +836,7 @@ async function fetchDeviceFromServer(): Promise<string | null> {
 
 async function createDeviceOnServer(): Promise<string> {
   const { serverURL } = store.getState().ciState;
-  const token = await resolveServerToken();
+  const token = await resolveServerToken(serverURL);
 
   if (!token) {
     throw new Error("Cannot create device: No access token available");
@@ -903,6 +940,10 @@ async function registerDevice(): Promise<string> {
 
     if (token && serverURL && isRegistrationRefusal(errorMessage)) {
       await recordRegistrationRefusal(serverURL, token);
+    }
+
+    if (token && serverURL && /\(HTTP 401\)/.test(errorMessage)) {
+      await memoryConnection.noteRejected(serverURL, token);
     }
 
     throw new Error(errorMessage);
@@ -2290,6 +2331,38 @@ async function handleBookmarkChanged(id: string) {
   }
 }
 
+// Finish what the popup asked to connect (a self-hosted Memory the person
+// picked, or an address they typed). Interactive only right after their click
+// or permission grant: a sign-in window must never open out of nowhere.
+async function connectPendingMemory(interactive: boolean): Promise<void> {
+  await settingsReady;
+  const previousUrl = store.getState().ciState.serverURL;
+  const outcome = await memoryConnection.connectPending({ interactive });
+  if (outcome !== "connected") {
+    return;
+  }
+
+  const { serverURL } = store.getState().ciState;
+  // Register this browser with the Memory now in use, not the last one.
+  if (serverURL !== previousUrl && (await resolveServerToken(serverURL))) {
+    try {
+      await setupDevice({ force: true });
+      store.dispatch(setState({ deviceSetupError: null }));
+      store.dispatch(saveUserSettings());
+    } catch (error) {
+      console.error("Device setup on the new Memory failed:", error);
+      store.dispatch(
+        setState({
+          deviceSetupError:
+            error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+  }
+
+  void retryQueuedCaptures();
+}
+
 export default defineBackground({
   main() {
     // First thing in the worker: a crash during store setup or auth restore is
@@ -2331,6 +2404,8 @@ export default defineBackground({
     // migration. Runs on the auth-check alarm, on load, and on popup demand.
     async function checkAuthenticationState() {
       try {
+        await settingsReady;
+
         // Safari may not wake this page for the callback content script's
         // runtime messages; the callback page stashes its URL in storage
         // instead. Finish that exchange on any wake — popup CHECK_AUTH_STATUS,
@@ -2340,6 +2415,7 @@ export default defineBackground({
 
           if (finished) {
             console.log("[CI] Completed sign-in from a stashed callback URL");
+            await settleSignIn();
             await discoverMemoryServer();
             await closeOidcCallbackTabs();
           }
@@ -2349,29 +2425,21 @@ export default defineBackground({
           await reportError(error, "oidc-stashed-callback");
         }
 
+        // A Memory the person is connecting: their sign-in may have landed.
+        // And one Portal refused on a sign-in this page slept through.
+        await connectPendingMemory(false);
+        await memoryConnection.dropRefusedSelection();
+
         // Phase 3: the CI-Server bearer is the portal **id_token** (the opaque
-        // OAuth access_token is rejected by CI-Server's JWKS verify). getIdToken
-        // returns null when there is no usable session or once the id_token has
-        // expired (the refresh grant does not reissue one — the user re-signs in).
-        let idToken = await getIdToken(oidcConfig());
-
-        // An expired id_token does not necessarily mean the user must sign in
-        // again: the refresh grant just doesn't reissue one. If the portal
-        // session is still good, a non-interactive auth-code round trip mints a
-        // fresh id_token silently. Only when that fails is re-auth genuinely
-        // required, and the popup drops to the sign-in view.
-        if (!idToken && (await loadTokens())) {
-          const renewed = await signInSilently(oidcConfig());
-
-          if (renewed?.id_token) {
-            console.log("[CI] Renewed the portal session silently");
-            idToken = renewed.id_token;
-          }
-        }
+        // OAuth access_token is rejected by CI-Server's JWKS verify). Renewed
+        // silently when expired (or addressed to a Memory no longer in use);
+        // null once only the user can renew it, and the popup drops to the
+        // sign-in view. For a self-hosted Memory it is addressed to it.
+        const idToken = await memoryConnection.sessionToken();
 
         // Mirror a portal id_token into Redux so the capture guards + popup
         // reflect the session. For a portal-era user (stored oidcTokens exist)
-        // the mirror follows getIdToken exactly — including null on expiry, so
+        // the mirror follows it exactly — including null on expiry, so
         // the popup drops to the sign-in view as the re-auth CTA. A legacy
         // CI-Server token (no stored oidcTokens) is left for resolveServerToken
         // to fall back to until it expires.
@@ -2385,13 +2453,17 @@ export default defineBackground({
           }
         }
 
-        const token = idToken ?? store.getState().ciState.accessToken;
+        // A self-hosted Memory may mint a capture key, which keeps saving when
+        // the id_token expires.
+        await memoryConnection.ensureCaptureKey();
+
+        const portalToken = idToken ?? store.getState().ciState.accessToken;
 
         // A signed-in user without a configured server may have gained a
         // Memory app (or a portal upgrade) since sign-in. Re-runs discovery
         // after Safari sign-in when the popup was closed (choices live in Redux
         // only until the user picks one).
-        if (token && !store.getState().ciState.serverURL) {
+        if (portalToken && !store.getState().ciState.serverURL) {
           await discoverMemoryServer();
         }
 
@@ -2402,6 +2474,7 @@ export default defineBackground({
         // the server is (setupDevice posts to `${serverURL}/api/devices`). A
         // Memory that refused this token is not asked again until the session
         // changes, or the user retries from the popup.
+        const token = serverURL ? await resolveServerToken(serverURL) : null;
         if (
           token &&
           serverURL &&
@@ -2472,6 +2545,12 @@ export default defineBackground({
       }
     }
 
+    // Every interactive sign-in ends here, whichever path completed it.
+    async function settleSignIn(): Promise<void> {
+      await connectPendingMemory(false);
+      await memoryConnection.afterSignIn();
+    }
+
     // Interactive sign-in, triggered by the popup's "Sign in with CI-Portal"
     // action. The OIDC Auth-Code + PKCE flow runs here in the
     // background rather than the popup, which is torn down when
@@ -2483,7 +2562,17 @@ export default defineBackground({
       tabId?: number,
       prepared?: PreparedAuthorize,
     ): Promise<void> {
-      await signIn(oidcConfig(), { tabId, prepared });
+      await settingsReady;
+      // A self-hosted Memory picked before: ask for a token addressed to it,
+      // but sign in even if Portal no longer allows that.
+      const memory = selfHostedFor(store.getState().ciState);
+      await signIn(oidcConfig(), {
+        tabId,
+        prepared,
+        resource: memory?.resource,
+        resourceOptional: true,
+      });
+      await settleSignIn();
       await discoverMemoryServer();
       await checkAuthenticationState();
     }
@@ -2508,6 +2597,7 @@ export default defineBackground({
               return;
             }
 
+            await settleSignIn();
             await discoverMemoryServer();
             await checkAuthenticationState();
             await closeOidcCallbackTabs();
@@ -2546,6 +2636,7 @@ export default defineBackground({
                 return;
               }
 
+              await settleSignIn();
               await discoverMemoryServer();
               await checkAuthenticationState();
               await closeOidcCallbackTabs();
@@ -2564,6 +2655,7 @@ export default defineBackground({
     // old issuer are useless (and must not be sent) elsewhere.
     async function signOutOfPortal(): Promise<void> {
       await signOut();
+      await memoryConnection.forget();
       // The device registration lives on the old portal's server; a fresh
       // sign-in provisions a new one where the next serverURL points.
       store.dispatch(
@@ -2585,6 +2677,22 @@ export default defineBackground({
           console.log("No receiver for AUTH_STATE_UPDATED (popup closed)");
         });
     }
+
+    async function finishConnection(): Promise<void> {
+      try {
+        await connectPendingMemory(true);
+        await checkAuthenticationState();
+      } catch (error) {
+        console.error("Connecting the Memory failed:", error);
+        await reportError(error, "memory-connect");
+      }
+    }
+
+    // A permission prompt can close the popup, so the grant itself finishes
+    // the connection too.
+    browser.permissions?.onAdded?.addListener(() => {
+      void finishConnection();
+    });
 
     browser.alarms.create(AUTH_CHECK_ALARM, { periodInMinutes: 1 });
     browser.alarms.create(AUTO_SYNC_ALARM, { periodInMinutes: 10 });
@@ -2631,7 +2739,9 @@ export default defineBackground({
     // The retired opt-in key is unread; clear it from installs that still hold it.
     void removeLegacyScrapeSettings();
 
-    store.dispatch(loadUserSettings()).then(() => {
+    const loaded = store.dispatch(loadUserSettings());
+    settingsReady = loaded;
+    loaded.then(() => {
       checkAuthenticationState();
       setupBookmarkListeners();
       setupDownloadListeners();
@@ -2650,8 +2760,8 @@ export default defineBackground({
 
     setTimeout(async () => {
       try {
-        const { serverURL } = store.getState().ciState;
         const token = await resolveServerToken();
+        const { serverURL } = store.getState().ciState;
 
         // Same rule as the auth check: the worker restarts about every minute,
         // so without this a Memory that refuses the token is asked each time.
@@ -2855,6 +2965,7 @@ export default defineBackground({
 
               // When the in-memory tab waiter died, authorizeWithPortal may not
               // run discovery — do it here. Harmless if both paths run.
+              await settleSignIn();
               await discoverMemoryServer();
               await checkAuthenticationState();
               await closeOidcCallbackTabs();
@@ -2886,6 +2997,7 @@ export default defineBackground({
           // popup's CHECK_AUTH_STATUS does the same from the stored tokens.
           void (async () => {
             try {
+              await settleSignIn();
               await discoverMemoryServer();
               await checkAuthenticationState();
               await closeOidcCallbackTabs();
@@ -2900,6 +3012,16 @@ export default defineBackground({
           })();
 
           return true;
+        }
+
+        // The popup was granted access (or already had it) to a Memory it is
+        // connecting. Ack at once: a sign-in window may close the popup, and
+        // the outcome arrives as state.
+        if (message.action === "CONNECT_MEMORY") {
+          sendResponse({ success: true });
+          void finishConnection();
+
+          return false;
         }
 
         if (message.action === "AUTHORIZE") {

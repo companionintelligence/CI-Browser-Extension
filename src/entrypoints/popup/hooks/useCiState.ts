@@ -1,6 +1,9 @@
 import { useSelector } from "react-redux";
 
 import type { ScrapeConsent } from "@/lib/scrapeSettings";
+import type { MemoryConnectError } from "@/services/memoryConnection";
+import type { PortalApp } from "@/services/portalApps";
+import type { SelfHostedMemory } from "@/services/selfHostedMemory";
 
 export interface SyncHistoryLog {
   id: string;
@@ -43,9 +46,10 @@ export interface CiStateView {
   serverURLSource: "auto" | "manual" | null;
   portalUrl: string;
   discoveryHint: string | null;
-  memoryAppChoices:
-    | { slug: string; url: string; deviceName?: string; deviceSlug?: string }[]
-    | null;
+  memoryAppChoices: PortalApp[] | null;
+  selfHostedMemory: SelfHostedMemory | null;
+  captureKeyUrl: string | null;
+  memoryConnectError: MemoryConnectError | null;
   settingsLoaded: boolean;
   autoSyncEnabled: boolean;
   siteBlacklist: string[];

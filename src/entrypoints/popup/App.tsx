@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useToast } from "@ci/shadcn";
 import "@/theme.css";
 import { NO_MEMORY_HINT } from "@/services/portalApps";
+import { isSignedIn } from "@/services/selfHostedMemory";
 import { copy } from "./copy";
 import { RouterProvider, useRouter } from "./routes";
 import { useCiState } from "./hooks/useCiState";
@@ -44,13 +45,13 @@ function AppInner() {
   const queued = useQueueStatus();
 
   const {
-    accessToken,
     serverURL,
     discoveryHint,
     memoryAppChoices,
     settingsLoaded,
     firstRunPending,
   } = ciState;
+  const signedIn = isSignedIn(ciState);
 
   useEffect(() => {
     browser.runtime
@@ -93,7 +94,7 @@ function AppInner() {
   // which have signed-out variants and must survive in place.
   useEffect(() => {
     if (
-      !accessToken &&
+      !signedIn &&
       top !== null &&
       top !== "settings" &&
       top !== "memory" &&
@@ -101,7 +102,7 @@ function AppInner() {
     ) {
       reset();
     }
-  }, [accessToken, top, reset]);
+  }, [signedIn, top, reset]);
 
   if (!settingsLoaded) {
     return <LoadingScreen />;
@@ -120,7 +121,7 @@ function AppInner() {
     return <MemoryAddressScreen />;
   }
 
-  if (!accessToken) {
+  if (!signedIn) {
     return (
       <WelcomeScreen
         authorizing={auth.authorizing}

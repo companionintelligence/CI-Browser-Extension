@@ -27,13 +27,20 @@ import {
   toggleDownloadSync,
   toggleHistorySync,
 } from "@/store/ciStateSlice";
-import { normalizeServerUrl, parseUrl } from "@/utils";
+import { parseUrl } from "@/utils";
 import {
   hasBookmarksApi,
   hasDownloadsApi,
   hasHistoryApi,
 } from "@/lib/browserCapabilities";
+import { checkTypedAddress } from "@/lib/memoryAddress";
 import { NO_MEMORY_HINT } from "@/services/portalApps";
+import {
+  clearPendingConnection,
+  isSignedIn,
+  selfHostedFor,
+  typedAddressState,
+} from "@/services/selfHostedMemory";
 import {
   isErrorReportingEnabled,
   setErrorReportingEnabled,
@@ -45,6 +52,7 @@ import { hostFromUrl, relativeTime } from "../lib/formatters";
 import { ERROR_REPORTING_COMPILED_IN } from "../lib/errorReporting";
 import { useCiState } from "../hooks/useCiState";
 import { useDiscovery } from "../hooks/useDiscovery";
+import { useConnectMemory } from "../hooks/useConnectMemory";
 import type { useAuth } from "../hooks/useAuth";
 import { PopupShell } from "../components/PopupShell";
 import { SectionRule } from "../components/SectionRule";
@@ -153,58 +161,72 @@ function ThemeSection() {
   );
 }
 
-function MemorySection({ signedIn }: { signedIn: boolean }) {
+/** `canFind`: a Portal session, so the account can be asked for Memories. */
+function MemorySection({ canFind }: { canFind: boolean }) {
   const dispatch = useDispatch();
   const { toast } = useToast();
   const { pop } = useRouter();
-  const { serverURL, serverURLSource, discoveryHint } = useCiState();
+  const { serverURL, serverURLSource, selfHostedMemory, discoveryHint } =
+    useCiState();
   const { discovering, recheck } = useDiscovery();
+  const { connectAddress } = useConnectMemory();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(serverURL);
   const [invalid, setInvalid] = useState(false);
+  const [deniedHost, setDeniedHost] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft(serverURL);
   }, [serverURL]);
 
   const host = hostFromUrl(serverURL);
+  const selfHosted = !!selfHostedFor({ serverURL, selfHostedMemory });
+
+  const clearAddress = () => {
+    void clearPendingConnection();
+    dispatch(setState(typedAddressState("", { serverURL })));
+    dispatch(saveUserSettings());
+  };
 
   const save = () => {
-    const normalized = normalizeServerUrl(draft);
-    if (normalized && !parseUrl(normalized)) {
+    setDeniedHost(null);
+    // Saving an empty box forgets the address.
+    if (!draft.trim()) {
+      setInvalid(false);
+      setDraft("");
+      clearAddress();
+      browser.runtime
+        .sendMessage({ action: "CHECK_AUTH_STATUS" })
+        .catch(console.error);
+      toast(copy.settings.addressSaved);
+
+      return;
+    }
+
+    const address = checkTypedAddress(draft);
+    if (!address) {
       setInvalid(true);
 
       return;
     }
 
     setInvalid(false);
-    setDraft(normalized);
-    dispatch(
-      setState({
-        serverURL: normalized,
-        serverURLSource: normalized ? "manual" : null,
-        discoveryHint: null,
-        memoryAppChoices: null,
-      }),
-    );
-    dispatch(saveUserSettings());
-    browser.runtime
-      .sendMessage({ action: "CHECK_AUTH_STATUS" })
+    // First thing in this click: ask for access to the address.
+    connectAddress(address)
+      .then((result) => {
+        if (result === "saved") {
+          setDraft(address);
+          toast(copy.settings.addressSaved);
+        } else {
+          setDeniedHost(parseUrl(address)?.host ?? address);
+        }
+      })
       .catch(console.error);
-    toast(copy.settings.addressSaved);
   };
 
   const clearManual = () => {
     setDraft("");
-    dispatch(
-      setState({
-        serverURL: "",
-        serverURLSource: null,
-        discoveryHint: null,
-        memoryAppChoices: null,
-      }),
-    );
-    dispatch(saveUserSettings());
+    clearAddress();
   };
 
   // Returned choices render as the Pick Memory takeover, which sits BELOW the
@@ -224,15 +246,21 @@ function MemorySection({ signedIn }: { signedIn: boolean }) {
       )}
       <RowLink
         icon={Database}
-        title={host ?? copy.settings.memoryNone}
+        title={selfHosted ? serverURL : (host ?? copy.settings.memoryNone)}
         titleAttr={serverURL || undefined}
-        sub={copy.settings.memorySub}
+        sub={
+          selfHosted
+            ? copy.settings.memorySubSelfHosted
+            : copy.settings.memorySub
+        }
         trailing={
           serverURL ? (
             <Badge variant="outline">
-              {serverURLSource === "manual"
-                ? copy.settings.memoryManual
-                : copy.settings.memoryAuto}
+              {selfHosted
+                ? copy.settings.memorySelfHosted
+                : serverURLSource === "manual"
+                  ? copy.settings.memoryManual
+                  : copy.settings.memoryAuto}
             </Badge>
           ) : undefined
         }
@@ -269,7 +297,10 @@ function MemorySection({ signedIn }: { signedIn: boolean }) {
               </Field.Error>
             )}
           </Field>
-          {serverURLSource === "manual" && (
+          {deniedHost && (
+            <Banner tone="warning">{copy.manual.denied(deniedHost)}</Banner>
+          )}
+          {serverURL && serverURLSource === "manual" && (
             <>
               <p className="text-xs text-muted-foreground">
                 {copy.settings.manualNote}
@@ -284,7 +315,7 @@ function MemorySection({ signedIn }: { signedIn: boolean }) {
               </Button>
             </>
           )}
-          {signedIn && (
+          {canFind && (
             <LoadingButton
               variant="outline"
               size="sm"
@@ -309,6 +340,7 @@ export function SettingsScreen({
   const dispatch = useDispatch();
   const { toast } = useToast();
   const { push, reset } = useRouter();
+  const ciState = useCiState();
   const {
     accessToken,
     portalUrl,
@@ -319,9 +351,9 @@ export function SettingsScreen({
     autoSyncEnabled,
     siteBlacklist,
     pageBlacklist,
-  } = useCiState();
+  } = ciState;
 
-  const signedIn = !!accessToken;
+  const signedIn = isSignedIn(ciState);
   const [switching, setSwitching] = useState(false);
   const [lastSyncTimes, setLastSyncTimes] = useState<{
     bookmarks: number | null;
@@ -437,7 +469,7 @@ export function SettingsScreen({
         />
         <TelemetryRow />
 
-        <MemorySection signedIn />
+        <MemorySection canFind={!!accessToken} />
 
         <SectionRule label={copy.settings.kickerAccount} />
         <p className="text-xs text-muted-foreground">
@@ -481,7 +513,7 @@ export function SettingsScreen({
             <TelemetryRow />
           </>
         )}
-        <MemorySection signedIn={false} />
+        <MemorySection canFind={false} />
         <ThemeSection />
       </>
     );

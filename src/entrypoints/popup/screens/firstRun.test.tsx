@@ -221,7 +221,7 @@ describe("Welcome", () => {
 });
 
 describe("Memory address", () => {
-  it("rejects an empty address, then confirms a saved one inline", () => {
+  it("rejects an empty address, then confirms a saved one inline", async () => {
     const { store } = renderWithStore(<MemoryAddressScreen />, {
       accessToken: null,
       serverURL: "",
@@ -239,11 +239,13 @@ describe("Memory address", () => {
       screen.getByRole("button", { name: copy.settings.saveAddress }),
     );
 
+    await waitFor(() =>
+      expect(screen.getByText(copy.memoryAddress.savedSignIn)).toBeTruthy(),
+    );
     expect(store.getState().ciState.serverURL).toBe(
       "https://memory.example.com",
     );
     expect(store.getState().ciState.serverURLSource).toBe("manual");
-    expect(screen.getByText(copy.memoryAddress.savedSignIn)).toBeTruthy();
     expect(
       screen.getByRole("button", { name: copy.memoryAddress.done }),
     ).toBeTruthy();

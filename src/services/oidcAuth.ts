@@ -16,6 +16,10 @@
  * Every request here is sent with `credentials: "omit"` — see postToken; the
  * portal rejects cookie-bearing requests from the extension's origin.
  *
+ * For a self-hosted Memory the code exchange names it as `resource`
+ * (RFC 8707), so the id_token is addressed to that Memory. A refresh grant
+ * never carries it: Portal honours it on the code exchange only.
+ *
  * Pure helpers (PKCE, authorize-URL, redirect parsing, token-request body) are
  * separated from the `browser`/network flow so they unit-test without a browser.
  */
@@ -33,6 +37,10 @@ const LAST_AUTH_ERROR_KEY = "oidcLastAuthError";
 // here (storage writes need no receiver); the background completes the
 // exchange on its next wake — popup open, the auth alarm, or a storage event.
 const PENDING_CALLBACK_URL_KEY = "oidcPendingCallbackUrl";
+// A resource Portal would not address a sign-in to, kept so the background can
+// say so even when the Safari callback page did the exchange.
+const REFUSED_RESOURCE_KEY = "oidcRefusedResource";
+const REFUSED_RESOURCE_TTL_MS = 10 * 60 * 1000;
 
 /** Fixed path on Portal for Safari / tab-based extension OIDC. */
 export const EXTENSION_OIDC_CALLBACK_PATH = "/extension/oidc-callback";
@@ -366,11 +374,18 @@ export interface PreparedAuthorize {
    * pending session persisted by an older build may lack it).
    */
   clientId?: string;
+  /** The appliance to address the id_token to, sent with the code exchange. */
+  resource?: string;
+  /**
+   * Sign in anyway, without `resource`, if Portal refuses it: an interactive
+   * sign-in must not fail because a Memory left the account.
+   */
+  resourceOptional?: boolean;
 }
 
 export async function prepareAuthorizeRequest(
   config: OidcConfig,
-  opts?: { prompt?: string },
+  opts?: { prompt?: string; resource?: string; resourceOptional?: boolean },
 ): Promise<PreparedAuthorize> {
   const { authorization_endpoint, token_endpoint } = endpointsFromIssuer(
     config.issuer,
@@ -397,6 +412,9 @@ export async function prepareAuthorizeRequest(
     state,
     tokenEndpoint: token_endpoint,
     clientId: config.clientId,
+    ...(opts?.resource
+      ? { resource: opts.resource, resourceOptional: opts.resourceOptional }
+      : {}),
   };
 }
 
@@ -519,6 +537,45 @@ export async function discover(issuer: string): Promise<DiscoveryDoc> {
   return doc;
 }
 
+/**
+ * Portal would not address the token to `resource` (`invalid_target`): the
+ * Memory is not on this account, or not any more. Portal refuses before it
+ * consumes the code.
+ */
+export class ResourceRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ResourceRefusedError";
+  }
+}
+
+async function noteRefusedResource(resource: string): Promise<void> {
+  await browser.storage.local.set({
+    [REFUSED_RESOURCE_KEY]: { resource, at: Date.now() },
+  });
+}
+
+/** The resource Portal refused in the last few minutes, if any. */
+export async function loadRefusedResource(): Promise<{
+  resource: string;
+  at: number;
+} | null> {
+  const got = await browser.storage.local.get(REFUSED_RESOURCE_KEY);
+  const refused = (
+    got as Record<string, { resource?: string; at?: number } | undefined>
+  )[REFUSED_RESOURCE_KEY];
+
+  return refused?.resource &&
+    typeof refused.at === "number" &&
+    Date.now() - refused.at <= REFUSED_RESOURCE_TTL_MS
+    ? { resource: refused.resource, at: refused.at }
+    : null;
+}
+
+export async function clearRefusedResource(): Promise<void> {
+  await browser.storage.local.remove(REFUSED_RESOURCE_KEY);
+}
+
 async function postToken(
   endpoint: string,
   params: Record<string, string>,
@@ -544,9 +601,12 @@ async function postToken(
     // Surface the body: better-auth reports the actual cause (invalid_grant,
     // invalid origin, ...) there, and a bare status code hides it.
     const detail = await res.text().catch(() => "");
-    throw new Error(
-      `OIDC token request failed: HTTP ${res.status}${detail ? ` — ${detail.slice(0, 300)}` : ""}`,
-    );
+    const message = `OIDC token request failed: HTTP ${res.status}${detail ? ` — ${detail.slice(0, 300)}` : ""}`;
+    if (params.resource && detail.includes('"invalid_target"')) {
+      throw new ResourceRefusedError(message);
+    }
+
+    throw new Error(message);
   }
 
   const json = (await res.json()) as {
@@ -901,30 +961,69 @@ async function exchangeAuthorizationCode(
     throw new Error("OIDC authorize returned no code");
   }
 
-  const tokens = await postToken(prepared.tokenEndpoint, {
+  const params = {
     grant_type: "authorization_code",
     code: parsed.code,
     redirect_uri: prepared.redirectUri,
     client_id: clientId,
     code_verifier: prepared.verifier,
-  });
+  };
+
+  let tokens: OidcTokens;
+  try {
+    if (prepared.resource) {
+      tokens = await postToken(prepared.tokenEndpoint, {
+        ...params,
+        resource: prepared.resource,
+      });
+      // Addressed: any earlier refusal is history.
+      await clearRefusedResource();
+    } else {
+      tokens = await postToken(prepared.tokenEndpoint, params);
+    }
+  } catch (error) {
+    if (
+      !(error instanceof ResourceRefusedError) ||
+      !prepared.resource ||
+      !prepared.resourceOptional
+    ) {
+      throw error;
+    }
+
+    // The same code is still good: Portal refused before consuming it.
+    await noteRefusedResource(prepared.resource);
+    tokens = await postToken(prepared.tokenEndpoint, params);
+  }
+
   await saveTokens(tokens);
 
   return tokens;
+}
+
+interface AuthFlowOptions {
+  resource?: string;
+  resourceOptional?: boolean;
+  /** Interactive sign-in shows Portal's account picker unless false. */
+  selectAccount?: boolean;
 }
 
 async function runAuthCodeFlow(
   config: OidcConfig,
   interactive: boolean,
   existingTabId?: number,
+  options: AuthFlowOptions = {},
 ): Promise<OidcTokens> {
   // Prefer issuer-derived endpoints so we can open/navigate the authorize URL
   // before any network round-trip (Safari was stuck on the Portal store while
   // discovery hung). Fall back to discovery if the convention POST fails later.
-  const prepared = await prepareAuthorizeRequest(
-    config,
-    interactive ? { prompt: "select_account" } : undefined,
-  );
+  const prepared = await prepareAuthorizeRequest(config, {
+    prompt:
+      interactive && options.selectAccount !== false
+        ? "select_account"
+        : undefined,
+    resource: options.resource,
+    resourceOptional: options.resourceOptional,
+  });
 
   const redirectUrl = await launchAuthorizeRedirect(
     prepared.authorizeUrl,
@@ -1006,17 +1105,20 @@ export async function completeTabSignIn(
 /**
  * Interactive sign-in: PKCE + auth window/tab + code exchange; stores tokens.
  * Pass `prepared` when the popup builds the authorize URL and opens the tab
- * (Safari). `tabId` is optional.
+ * (Safari); it carries its own `resource`. `tabId` is optional.
  */
 export async function signIn(
   config: OidcConfig,
-  opts?: { tabId?: number; prepared?: PreparedAuthorize },
+  opts?: {
+    tabId?: number;
+    prepared?: PreparedAuthorize;
+  } & AuthFlowOptions,
 ): Promise<OidcTokens> {
   if (opts?.prepared) {
     return completeTabSignIn(config, opts.prepared, opts.tabId);
   }
 
-  return runAuthCodeFlow(config, true, opts?.tabId);
+  return runAuthCodeFlow(config, true, opts?.tabId, opts);
 }
 
 /**
@@ -1031,14 +1133,23 @@ export async function signIn(
  * portal's still-valid browser session mints a fresh id_token with no UI.
  *
  * Fails (returns null) when the portal session has also expired or the portal
- * wants consent — exactly the cases that genuinely require the user.
+ * wants consent — exactly the cases that genuinely require the user. With a
+ * `resource` Portal refuses, it throws ResourceRefusedError instead: asking
+ * again would not help.
  */
 export async function signInSilently(
   config: OidcConfig,
+  opts?: { resource?: string },
 ): Promise<OidcTokens | null> {
   try {
-    return await runAuthCodeFlow(config, false);
+    return await runAuthCodeFlow(config, false, undefined, {
+      resource: opts?.resource,
+    });
   } catch (error) {
+    if (error instanceof ResourceRefusedError) {
+      throw error;
+    }
+
     console.debug(
       "Silent OIDC renewal failed; interactive sign-in needed:",
       error,
@@ -1099,20 +1210,42 @@ export async function getAccessToken(
   }
 }
 
-/** `exp` (epoch seconds) from a JWT payload, or null if unparseable. */
-function jwtExp(jwt: string): number | null {
+/** A JWT's payload, unverified, or null if unparseable. */
+function jwtPayload(jwt: string): { exp?: unknown; aud?: unknown } | null {
   try {
     const part = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     const padded = part.padEnd(
       part.length + ((4 - (part.length % 4)) % 4),
       "=",
     );
-    const payload = JSON.parse(atob(padded)) as { exp?: number };
 
-    return typeof payload.exp === "number" ? payload.exp : null;
+    return JSON.parse(atob(padded)) as { exp?: unknown; aud?: unknown };
   } catch {
     return null;
   }
+}
+
+/** `exp` (epoch seconds) from a JWT payload, or null if unparseable. */
+function jwtExp(jwt: string): number | null {
+  const exp = jwtPayload(jwt)?.exp;
+
+  return typeof exp === "number" ? exp : null;
+}
+
+/** The `aud` values of a JWT; none for anything that is not one. */
+export function tokenAudiences(token: string): string[] {
+  const aud = jwtPayload(token)?.aud;
+  const values = Array.isArray(aud) ? aud : [aud];
+
+  return values.filter((value): value is string => typeof value === "string");
+}
+
+/** Whether Portal addressed this token to the appliance `resource` names. */
+export function isAddressedTo(
+  token: string | null | undefined,
+  resource: string,
+): boolean {
+  return !!token && tokenAudiences(token).includes(resource);
 }
 
 /**

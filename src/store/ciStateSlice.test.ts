@@ -53,6 +53,9 @@ describe("ciStateSlice", () => {
         portalIssuer: null,
         discoveryHint: null,
         memoryAppChoices: null,
+        selfHostedMemory: null,
+        captureKeyUrl: null,
+        memoryConnectError: null,
         settingsLoaded: false,
         autoSyncEnabled: false,
         siteBlacklist: [],
@@ -283,7 +286,33 @@ describe("ciStateSlice", () => {
         "portalIssuer",
         "oidcTokens",
         "firstRunPending",
+        "selfHostedMemory",
+        "memoryCaptureKey",
       ]);
+    });
+
+    it("restores a self-hosted choice, and only which Memory has a capture key", async () => {
+      const selfHostedMemory = {
+        url: "https://memory.example.com",
+        resource: "urn:ci:device:sh-0d9c1f4e-8a2b-4c7d-9e1f-2a3b4c5d6e7f",
+      };
+      mockBrowserStorage.local.get.mockResolvedValue({
+        serverURL: "https://memory.example.com",
+        serverURLSource: "manual",
+        selfHostedMemory,
+        memoryCaptureKey: { ...selfHostedMemory, key: "secret-capture-key" },
+      });
+
+      await (store.dispatch as (action: unknown) => unknown)(
+        loadUserSettings(),
+      );
+
+      const state = (store.getState() as { ciState: Record<string, unknown> })
+        .ciState;
+      expect(state.selfHostedMemory).toEqual(selfHostedMemory);
+      expect(state.captureKeyUrl).toBe("https://memory.example.com");
+      // The popup mirrors this state; the key itself never enters it.
+      expect(JSON.stringify(state)).not.toContain("secret-capture-key");
     });
 
     it("migrates a legacy serverDomain (bare host) to serverURL", async () => {

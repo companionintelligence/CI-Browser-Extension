@@ -6,8 +6,38 @@ import {
   prepareAuthorizeRequest,
   savePendingAuth,
   shouldUseTabAuthFlow,
+  type PreparedAuthorize,
 } from "@/services/oidcAuth";
+import { selfHostedFor } from "@/services/selfHostedMemory";
 import { useCiState } from "./useCiState";
+
+/**
+ * Safari's tab sign-in. The popup persists the PKCE session BEFORE anything
+ * else: the callback page's content script does the token exchange from that
+ * stored session, and the background may never wake. The AUTHORIZE messages
+ * are purely best-effort so an awake background can run its capture fallbacks;
+ * nothing blocks on them.
+ */
+export async function openSignInTab(
+  prepared: PreparedAuthorize,
+): Promise<void> {
+  // The load-bearing write: the callback page exchanges against this.
+  await savePendingAuth(prepared);
+
+  void browser.runtime
+    .sendMessage({ action: "AUTHORIZE", prepared })
+    .catch(() => undefined);
+
+  const tab = await browser.tabs.create({
+    url: prepared.authorizeUrl,
+    active: true,
+  });
+  if (tab.id !== undefined) {
+    void browser.runtime
+      .sendMessage({ action: "AUTHORIZE_TAB", tabId: tab.id })
+      .catch(() => undefined);
+  }
+}
 
 /**
  * Sign-in state and actions. Mirrors the background's persisted auth state:
@@ -17,7 +47,9 @@ import { useCiState } from "./useCiState";
  */
 export function useAuth() {
   const dispatch = useDispatch();
-  const { portalUrl } = useCiState();
+  const { portalUrl, serverURL, selfHostedMemory } = useCiState();
+  // A self-hosted Memory picked before: sign in addressed to it.
+  const resource = selfHostedFor({ serverURL, selfHostedMemory })?.resource;
   const [authorizing, setAuthorizing] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -113,11 +145,8 @@ export function useAuth() {
     };
   }, []);
 
-  // Kick off Portal OIDC Auth-Code + PKCE. On Safari the popup itself persists
-  // the PKCE session BEFORE anything else: the callback page's content script
-  // does the token exchange from that stored session, and the background may
-  // never wake. The AUTHORIZE message is purely best-effort so an awake
-  // background can run its capture fallbacks; nothing blocks on it.
+  // Kick off Portal OIDC Auth-Code + PKCE. Safari runs it in a tab from the
+  // popup (openSignInTab); elsewhere the background does it.
   const authorize = useCallback(async () => {
     setAuthorizing(true);
     setAuthError(null);
@@ -127,26 +156,13 @@ export function useAuth() {
     void browser.storage.local.remove("oidcLastAuthError");
     try {
       if (shouldUseTabAuthFlow()) {
-        const prepared = await prepareAuthorizeRequest(
-          portalOidcConfig({ portalUrl }),
-          { prompt: "select_account" },
+        await openSignInTab(
+          await prepareAuthorizeRequest(portalOidcConfig({ portalUrl }), {
+            prompt: "select_account",
+            resource,
+            resourceOptional: true,
+          }),
         );
-        // The load-bearing write: the callback page exchanges against this.
-        await savePendingAuth(prepared);
-
-        void browser.runtime
-          .sendMessage({ action: "AUTHORIZE", prepared })
-          .catch(() => undefined);
-
-        const tab = await browser.tabs.create({
-          url: prepared.authorizeUrl,
-          active: true,
-        });
-        if (tab.id !== undefined) {
-          void browser.runtime
-            .sendMessage({ action: "AUTHORIZE_TAB", tabId: tab.id })
-            .catch(() => undefined);
-        }
 
         return;
       }
@@ -163,7 +179,7 @@ export function useAuth() {
       setAuthError(error instanceof Error ? error.message : String(error));
       setAuthorizing(false);
     }
-  }, [dispatch, portalUrl]);
+  }, [dispatch, portalUrl, resource]);
 
   /**
    * Back out of a stuck tab-auth without waiting out the 10-minute window.
@@ -198,8 +214,10 @@ export function useAuth() {
         setState({
           serverURL: "",
           serverURLSource: null,
+          selfHostedMemory: null,
           memoryAppChoices: null,
           discoveryHint: null,
+          memoryConnectError: null,
           deviceId: null,
           deviceName: null,
         }),

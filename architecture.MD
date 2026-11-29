@@ -147,6 +147,9 @@ Everything lives in `browser.storage.local`. There is no IndexedDB and no cookie
 |-----------------------------------------------|---------------------------------------------|
 | settings keys (`serverURL`, `portalUrl`, toggles, ignore lists, …) | User configuration, rehydrated into Redux |
 | `oidcTokens`                                  | Portal access / refresh / id tokens          |
+| `selfHostedMemory` (a setting)                | The picked self-hosted Memory and its `resource` |
+| `memoryCaptureKey`                            | Its capture-only key; never enters Redux     |
+| `pendingMemoryConnection`, `oidcRefusedResource` | A connection waiting on permission or sign-in; a `resource` Portal refused |
 | `deviceId`, `deviceName`, `deviceType`, `devicePlatform` | Device registration                |
 | `syncedHistory`, `syncedBookmarks`, `syncedDownloads` | Dedup bookkeeping, 20k cap each      |
 | `captureRetryQueue`                           | Live captures awaiting retry (500 cap)       |
@@ -157,6 +160,7 @@ Everything lives in `browser.storage.local`. There is no IndexedDB and no cookie
 WXT cross-compiles per `wxt.config.ts`. Manifest fragments:
 
 - `host_permissions` — the CI origins only (`*.companionintelligence.com`, `*.companionintel.com`, `*.ci.computer`), plus localhost origins in development builds. Scraped sites are **not** listed: a content script's `matches` already grants access to its own page.
+- `optional_host_permissions` (MV2: `optional_permissions`) — `https://*/*` and loopback http, requested one origin at a time from the popup click for a self-hosted or typed Memory (`src/lib/originAccess.ts`).
 - `permissions` — `alarms`, `bookmarks`, `contextMenus`, `downloads`, `history`, `identity`, `storage`, `tabs`, `webNavigation`. (`cookies` was removed with the legacy auth flow.)
 - Firefox-specific `browser_specific_settings.gecko` with `data_collection_permissions` for AMO review, scoped so it does not leak into the Chrome/Safari manifests.
 
@@ -192,6 +196,7 @@ Two hops, two credentials (same model as Companion Capture):
 5. All CI-Server calls send `Authorization: Bearer <id_token>`. Never send the opaque `access_token` to Memory or Hub.
 6. When the `id_token` expires, Chrome/Firefox try non-interactive renewal; Safari requires Sign in again (no silent tab flow).
 7. Public Memory behind Hub edge SSO needs a Hub build that accepts Portal Bearer JWTs; Memory needs `PORTAL_OIDC_ENABLED` with audience including `ci-browser-extension`.
+8. **Self-hosted Memories** (added by the person, not installed through a Hub): discovery passes `include=self-hosted`; such entries (`source: "self-hosted"`) are re-checked (https origin, or loopback) and never auto-adopted. Picking one asks for its origin, then runs a code exchange with `resource=urn:ci:device:sh-…` (silent if possible), repeated on later silent renewals; Portal's `invalid_target` drops the choice. The addressed `id_token` goes to that Memory only. If `POST /api/keys` mints a `capture` key with it, that key is used instead and survives the `id_token` expiring. See `src/services/memoryConnection.ts`.
 
 ## 11. Known Architectural Tensions
 
