@@ -43,6 +43,9 @@ jobs:
     - name: Run linting
       run: yarn lint
 
+    - name: Test the release scripts
+      run: node --test .github/scripts/*.test.mjs
+
     - name: Run type checking
       run: yarn compile
 
