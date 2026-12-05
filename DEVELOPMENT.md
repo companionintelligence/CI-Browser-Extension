@@ -71,7 +71,19 @@ npm run clean                # Clean build output
 ### Store Publishing
 
 ```bash
-npm run prepare:store  # Full pipeline: clean, lint, compile, zip
+yarn prepare:store  # Clean .output and zip every browser
+```
+
+The **Release** workflow builds, checks and publishes these (see
+[PUBLISHING.md](PUBLISHING.md#automation)). Mozilla reviewers rebuild the
+Firefox package from the review source archive it makes
+(`*-amo-sources.zip`), which carries its own build instructions in
+`SOURCE-BUILD.md`:
+
+```bash
+corepack enable           # Node.js 22
+yarn install --immutable
+yarn build:firefox        # → .output/firefox-mv2, identical to the package
 ```
 
 ## Architecture

@@ -2,17 +2,22 @@
 
 ## Prerequisites
 
-1. **Prepare Release**
+1. **Build the packages** with the **Release** workflow (see
+   [Automation](#automation); with its default inputs it only builds), or
+   locally:
    ```bash
-   npm run prepare:store
+   yarn prepare:store
    ```
-   This will clean, lint, compile, and create ZIP packages for both stores.
+   This cleans `.output` and creates the ZIP packages for every browser.
 
 2. **Verify Packages**
    - Chrome: `.output/ci-browser-extension-*-chrome.zip`
    - Edge: `.output/ci-browser-extension-*-edge.zip` (built, but not attached to releases while Edge is on hold)
    - Firefox: `.output/ci-browser-extension-*-firefox.zip`
    - Firefox Sources: `.output/ci-browser-extension-*-sources.zip`
+   - Firefox review sources: `*-amo-sources.zip`, made by the workflows: the
+     sources completed so that review can build them (see
+     [Firefox AMO](#firefox-amo))
    - Safari (desktop): `.output/ci-browser-extension-*-safari.zip`
    - Safari (iOS/mobile): `.output/ci-browser-extension-*-safari-mobile.zip`
 
@@ -61,7 +66,7 @@
 2. **Upload Add-on**
    - Go to "Submit a New Add-on"
    - Upload `ci-browser-extension-*-firefox.zip`
-   - Upload `ci-browser-extension-*-sources.zip` (source code required)
+   - Upload the review sources, `*-amo-sources.zip` (source code required)
 
 3. **Add-on Details**
    - **Name**: Companion Intelligence
@@ -78,19 +83,28 @@
 
 ### Updates
 
-1. Upload new XPI file and sources
+1. Upload the new package and its review sources
 2. Increment version number
 3. Add version notes
 4. Submit for review
 
 ## Apple App Store (Safari)
 
-Unlike Chrome and Firefox, **Safari has no unpacked-extension mode and no
-zip-upload API.** A Safari Web Extension only runs wrapped inside a native
-macOS/iOS app built with Xcode, and that app is what you submit to App Store
-Connect. This repo builds the web-extension bundle (`yarn build:safari` /
-`yarn zip:safari`); turning that into a signed, submittable app is a manual,
-macOS-only step done outside this repo.
+Unlike Chrome and Firefox, **Safari extensions have no upload API.** A Safari
+Web Extension runs wrapped inside a native macOS/iOS app, and that app is what
+App Store Connect publishes. This repo builds the web-extension bundle
+(`yarn build:safari` / `yarn zip:safari`); turning it into a signed app happens
+outside this repo. Companion Memory for iOS builds the iOS extension from a
+pinned commit of this repository, so a release here reaches that app only when
+its pin moves.
+
+App Store Connect can also package the extension itself, without a Mac: after
+creating an app record (which needs a bundle identifier), open **Users and
+Access → Xcode Cloud → Safari Web Extension Packager** and upload the desktop
+zip (`*-safari.zip`, with `manifest.json` at its root). Packaging time counts
+against the Apple Developer Program's Xcode Cloud hours. See Apple's
+[packaging guide](https://developer.apple.com/documentation/safariservices/packaging-and-distributing-safari-web-extensions-with-app-store-connect).
+The steps below build the wrapper with Xcode instead.
 
 ### Prerequisites
 
@@ -142,9 +156,10 @@ companion project once the team decides to maintain one long-term.
 ### 4. Archive, validate, and upload
 
 - **Product → Archive** in Xcode, then use the Organizer to **Distribute App**
-  (App Store Connect → Upload), or drive it headlessly with `xcodebuild
-  -exportArchive` and `xcrun notarytool submit` / `altool` if scripting this
-  later.
+  (App Store Connect → Upload), or drive it from the command line with
+  `xcodebuild -exportArchive` and an export options plist whose destination is
+  `upload`. App Store uploads need Xcode 26 (the 26 SDKs) or later; Apple has
+  announced that from April 2027 they need the 27 SDKs.
 
 ### 5. App Store Connect listing
 
@@ -225,100 +240,105 @@ privacy questionnaire answers. Screenshots: `store-assets/shared/screenshot-1..4
 ## Automation
 
 The repository includes manually dispatched GitHub Actions workflows:
-- **CI/CD** (`build-and-test.yml`): lint/type-check/test, then builds Chrome,
-  Firefox, and Safari (both desktop and iOS/mobile) as a smoke test that all
-  four targets still compile.
-- **Release** (`release.yml`): after pushing a `v*` tag, dispatch the workflow
-  on `master` with `release_tag` set to that tag. It verifies the tag matches
-  the `package.json` version, runs `yarn prepare:store`,
-  attaches the Chrome, Firefox (+ sources), and Safari (desktop +
-  mobile) zips to the GitHub Release, then submits to Chrome Web Store and
-  Firefox AMO. A store with missing credentials fails the run unless it is
-  waived (see "CI/CD Auto-Publish Setup" below). Microsoft Edge Add-ons is on
-  hold, so its zip is not attached and nothing is submitted there. Store review
-  and public availability can happen after the workflow completes, so verify
-  each public listing before calling a build live.
-- For example, push `v1.6.2`, then run the **Release** workflow on `master`
-  with `release_tag=v1.6.2` to build and submit that version.
 
-CI only produces the raw Safari web-extension bundle — it does **not** run
-`safari-web-extension-converter` or touch Xcode. The Xcode wrapper, signing,
-archiving, and App Store Connect submission stay a manual, macOS-only step
-(see [Apple App Store (Safari)](#apple-app-store-safari) above); there's no
-GitHub-hosted way to fully automate an Apple code-signing identity without
-committing signing secrets, so this is deliberately out of CI for now.
+- **CI/CD** (`build-and-test.yml`): lint, type-check and tests (including the
+  release scripts'), then builds Chrome, Firefox and Safari (desktop and
+  iOS).
+- **Release** (`release.yml`): packages every browser from a tag, or from the
+  selected branch when `release_tag` is empty. With the default inputs it
+  publishes nothing; each side effect is its own choice:
+
+| Input | Default | Effect |
+|---|---|---|
+| `release_tag` | empty | Tag to package; `package.json` must name its version. Empty: a dry run from the selected branch |
+| `github_release` | off | Create the tag's GitHub release with the Chrome, Firefox, sources and Safari packages and their checksums. Files already on a release are never replaced |
+| `chrome_web_store` | `none` | `upload` sends the package as a draft; `publish` also submits it for review |
+| `chrome_publish_type` | `default` | When submitting: `default` publishes on approval, `staged` holds the approved version until it is published in the dashboard |
+| `firefox_add_ons` | `none` | `upload` uploads and validates the package; `publish` submits it as a listed version with its review sources |
+
+Every run keeps the packages as a workflow artifact for 14 days. They are
+unsigned: the stores sign what they accept. A run also completes the
+[Firefox review sources](#firefox-amo) and fails unless rebuilding from them
+gives an identical Firefox package. Only tag builds compile in error reporting.
+A store that was chosen but lacks any of its secrets receives nothing, and its
+job fails. The run summary says what happened to each target; only an accepted
+submission reads as submitted. Store review happens after the run, so check the
+public listing before calling a version live. Microsoft Edge is built, but
+neither released nor published.
+
+For example, tag `v1.6.4`, then run **Release** with `release_tag=v1.6.4` to
+build and check it, and run it again with `github_release`,
+`chrome_web_store` and `firefox_add_ons` set to release it. To retry only a
+store after the release exists, run it again with `github_release` off (or use
+**Re-run failed jobs**, which reuses the same packages): a new build's files
+differ from the released ones, and the release is never overwritten.
+
+CI produces the raw Safari web-extension bundles; it does not run
+`safari-web-extension-converter` or Xcode. Wrapping, signing and App Store
+submission happen outside this repo (see
+[Apple App Store (Safari)](#apple-app-store-safari)).
 
 ## CI/CD Auto-Publish Setup
 
-`release.yml` has one publish step per auto-publishable store, and a
-**Require store publishing credentials** preflight that runs before the build.
-A release **fails** if any store is missing credentials, rather than skipping
-the store and still reporting green. **A store's first submission has to happen
-manually** (as described earlier in this doc) before its API credentials exist
-to automate updates.
-
-To release before a store is automatable, waive it explicitly: add its key to
-the `STORE_PUBLISH_OPTIONAL` repository variable (comma-separated, from
-`firefox`, `chrome`).
-
-```bash
-# Ship now, upload to Chrome by hand this time.
-gh variable set STORE_PUBLISH_OPTIONAL --repo companionintelligence/CI-Browser-Extension --body 'chrome'
-```
-
-A waived store still gets its zip attached to the release for manual upload,
-and the run summary records it as `waived — manual upload required`. A store
-that is only *partially* configured always fails, waived or not — half a
-credential set is a mistake, never a deliberate opt-out.
-
-> **Why the preflight exists.** These gates were originally written as
-> `if: env.CHROME_CLIENT_ID != ''` reading the step's *own* `env:` block. A
-> step's `if:` is evaluated before its `env:` is applied, so that expression
-> read an undefined value and was **always false**. Every store publish step
-> skipped on every release — including Firefox, whose AMO credentials had been
-> present for weeks — and the workflow still went green. The gates now live in
-> the job-level `env:` block, which is the same pattern CI-Hub and CI-Capture
-> use for their signing gates.
+**A store's first submission has to happen manually** (as described earlier in
+this doc); the APIs only update an existing listing. The workflows read each
+store's secrets only in the step that talks to that store.
 
 Add secrets with `gh secret set NAME --repo companionintelligence/CI-Browser-Extension`
 (it prompts for the value — nothing gets typed on the command line or pasted
 into chat/logs) or via the repo's Settings → Secrets and variables → Actions
 in the GitHub UI. Whoever holds each store's developer account should be the
 one generating and adding these, since they require access to the
-manually-submitted listing.
+manually-submitted listing. Then run **Verify Store Credentials**, which signs
+in to each configured store and reads the listing without changing it. The
+release workflow no longer reads the `STORE_PUBLISH_OPTIONAL` variable.
 
 ### Firefox AMO
+
 | Secret | Where to get it |
 |---|---|
 | `AMO_JWT_ISSUER` | addons.mozilla.org/developers → Manage API Keys → generates an issuer (JWT `iss`) + secret pair |
 | `AMO_JWT_SECRET` | Same page, shown once at generation time |
 
-Publish step runs `web-ext sign --channel listed`, which both signs and
-submits the already-listed add-on as a new version.
+The workflow uploads the package through the add-on submission API, waits for
+validation, and for `publish` creates a listed version with the review sources.
+The account must be an author of the listing.
 
-To retry AMO publication for a release that already exists, run the
-**Publish Existing Firefox Release** workflow with that release tag. It
-downloads the existing Firefox zip and submits it without rebuilding packages
-or recreating GitHub release assets. Run **Verify Store Credentials** first;
-the configured AMO account must be an author of the existing listing.
+Mozilla reviewers rebuild the package from its sources. The review sources
+(`*-amo-sources.zip`) are WXT's source zip plus the archives of the
+`@companionintelligence` packages, which need a GitHub account to download,
+under `.yarn/cache`; a `.yarnrc.yml` that reads them; `SOURCE-BUILD.md`; and,
+for a build with error reporting, the public address compiled into it. They are
+sent to Firefox Add-ons and kept with the workflow run. The GitHub release
+carries the plain source zip.
+
+To submit a release that already exists, run **Publish Existing Firefox
+Release** with its tag. It downloads the release's Firefox package and sources,
+completes and rebuilds the sources and, by default, stops there (`check`);
+`upload` and `publish` send them to Firefox Add-ons without rebuilding the
+package or changing the release.
 
 ### Chrome Web Store
+
 | Secret | Where to get it |
 |---|---|
 | `CHROME_EXTENSION_ID` | The ID shown on the item's Chrome Web Store Developer Dashboard page (also in its URL) |
-| `CHROME_CLIENT_ID` / `CHROME_CLIENT_SECRET` | Google Cloud Console → OAuth client (Desktop app type), with the Chrome Web Store API enabled on the project |
-| `CHROME_REFRESH_TOKEN` | Generated once via the OAuth2 flow against that client (see [chrome-webstore-upload-cli's README](https://github.com/fregante/chrome-webstore-upload-cli) for the one-time `curl`/browser steps) |
+| `CHROME_PUBLISHER_ID` | The publisher ID shown in the Developer Dashboard's publisher settings |
+| `CHROME_CLIENT_ID` / `CHROME_CLIENT_SECRET` | Google Cloud Console → OAuth client, with the Chrome Web Store API enabled on the project |
+| `CHROME_REFRESH_TOKEN` | Obtained once through the OAuth 2.0 flow for that client with the `https://www.googleapis.com/auth/chromewebstore` scope. While the consent screen is in "Testing", refresh tokens expire after seven days |
 
-Publish step uploads the zip then calls `publish`, matching the two-call
-[`chrome-webstore-upload`](https://github.com/fregante/chrome-webstore-upload)
-API.
+The workflow uses the [Chrome Web Store API
+V2](https://developer.chrome.com/docs/webstore/using-api): it uploads the
+package, waits until the store has read it and, for `publish`, submits it for
+review. The publisher account needs 2-step verification. The listing's data
+disclosures are answered in the dashboard.
 
 ### Microsoft Edge Add-ons (on hold)
 
-Edge publishing is on hold: its steps in `release.yml` and
-`verify-store-credentials.yml` are commented out, so no release reads these
-secrets, attaches the Edge zip, or submits to Edge. The setup below is kept for
-when Edge is approved and those steps are restored.
+Edge publishing is on hold: its job in `release.yml` and its steps in
+`verify-store-credentials.yml` are commented out, so no run reads these
+secrets, releases the Edge zip, or submits to Edge. The setup below is kept for
+when Edge is approved and they are restored.
 
 | Secret | Where to get it |
 |---|---|
