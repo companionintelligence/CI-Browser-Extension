@@ -290,8 +290,10 @@ into chat/logs) or via the repo's Settings → Secrets and variables → Actions
 in the GitHub UI. Whoever holds each store's developer account should be the
 one generating and adding these, since they require access to the
 manually-submitted listing. Then run **Verify Store Credentials**, which signs
-in to each configured store and reads the listing without changing it. The
-release workflow no longer reads the `STORE_PUBLISH_OPTIONAL` variable.
+in to each configured store and reads the listing without changing it. A
+release run sends to a store only when its input chooses that store, and fails
+if the chosen store lacks a secret. No `STORE_PUBLISH_OPTIONAL` repository
+variable is needed.
 
 ### Firefox AMO
 
