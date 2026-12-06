@@ -4,7 +4,13 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -129,7 +135,7 @@ function project(t) {
   return { dir, root, exec };
 }
 
-function buildArchive(t, bundle) {
+function buildArchive(t, bundle, allowed = ["@scope/private"]) {
   const { dir, root, exec } = project(t);
   const plain = makeZip(dir, "sources.zip", {
     "package.json": "{}",
@@ -140,16 +146,24 @@ function buildArchive(t, bundle) {
     "chunks/popup.js": "",
   });
   const out = path.join(dir, "amo.zip");
+  const yarnCalls = [];
   sources.run(
     ["--project", root, "--sources", plain, "--package", firefox, "--out", out],
     {
       GITHUB_OUTPUT: path.join(dir, "output"),
       GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
     },
-    { exec },
+    {
+      exec: (command, args, options) => {
+        yarnCalls.push(command);
+
+        return exec(command, args, options);
+      },
+      allowed,
+    },
   );
 
-  return { out, plain };
+  return { out, plain, yarnCalls };
 }
 
 test("source archive: adds the dependency archives, settings and instructions", (t) => {
@@ -178,6 +192,64 @@ test("source archive: adds the dependency archives, settings and instructions", 
 test("source archive: no environment file for a package without error reporting", (t) => {
   const { out } = buildArchive(t, "const nothing = 1;");
   assert.ok(!zipEntries(out).includes(".env.production"));
+});
+
+test("source archive: stops for a GitHub Packages dependency that is not on the list", (t) => {
+  const { dir, root, exec } = project(t);
+  const plain = makeZip(dir, "sources.zip", {
+    "package.json": "{}",
+    "yarn.lock": LOCK,
+  });
+  const firefox = makeZip(dir, "firefox.zip", {
+    "background.js": "const nothing = 1;",
+    "chunks/popup.js": "",
+  });
+  const out = path.join(dir, "amo.zip");
+  const args = [
+    "--project",
+    root,
+    "--sources",
+    plain,
+    "--package",
+    firefox,
+    "--out",
+    out,
+  ];
+  const env = {
+    GITHUB_OUTPUT: path.join(dir, "output"),
+    GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+  };
+  let calls = 0;
+  const counting = (command, commandArgs, options) => {
+    calls += 1;
+
+    return exec(command, commandArgs, options);
+  };
+
+  assert.throws(
+    () =>
+      sources.run(args, env, { exec: counting, allowed: ["@scope/other"] }),
+    /@scope\/private@1\.0\.0 from GitHub Packages.*review-archive-packages\.json/,
+  );
+  assert.equal(calls, 0, "nothing was read from the cache or copied");
+  assert.ok(!existsSync(out));
+
+  sources.run(args, env, { exec: counting, allowed: ["@scope/private"] });
+  assert.ok(existsSync(out));
+});
+
+test("source archive: the committed list holds the packages the archive may carry", (t) => {
+  const listed = sources.allowedPackages();
+  assert.ok(listed.length > 0);
+  assert.equal(new Set(listed).size, listed.length);
+  for (const ident of listed) {
+    assert.match(ident, /^@[a-z0-9-]+\/[a-z0-9._-]+$/);
+  }
+
+  const dir = scratch(t);
+  const broken = path.join(dir, "list.json");
+  writeFileSync(broken, JSON.stringify({ packages: "@scope/private" }));
+  assert.throws(() => sources.allowedPackages(broken), /list of package names/);
 });
 
 test("package checks: manifests must be the store's own build", () => {

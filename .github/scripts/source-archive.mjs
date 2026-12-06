@@ -5,7 +5,10 @@
 //   node source-archive.mjs --project <dir> --sources <sources.zip>
 //                           --package <firefox.zip> --out <amo-sources.zip>
 //
-// Run it where the project's dependencies are installed. The copy gains:
+// Run it where the project's dependencies are installed. It stops, before it
+// copies anything, if yarn.lock resolves a package from GitHub Packages that is
+// not listed in review-archive-packages.json: the archive may carry only
+// packages that have been checked to be public. The copy gains:
 //   .yarn/cache/     the archives of dependencies from GitHub Packages, which
 //                    cannot be downloaded without an account
 //   .yarnrc.yml      the project's settings, with Yarn reading that cache
@@ -25,12 +28,42 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { addSummary, isMain, runMain, setOutput } from "./lib/actions.mjs";
 import { zipText } from "./lib/zip.mjs";
 
 const REGISTRY = "npm.pkg.github.com";
+
+const ALLOWED_FILE = fileURLToPath(
+  new URL("./review-archive-packages.json", import.meta.url),
+);
+
+/** The packages from GitHub Packages that the archive may carry. */
+export function allowedPackages(file = ALLOWED_FILE) {
+  const { packages } = JSON.parse(readFileSync(file, "utf8"));
+  if (
+    !Array.isArray(packages) ||
+    packages.some((name) => typeof name !== "string" || !name)
+  ) {
+    throw new Error(
+      `${path.basename(file)} must hold a "packages" list of package names.`,
+    );
+  }
+
+  return packages;
+}
+
+/** Stops for a package from GitHub Packages that is not on the list. */
+export function checkAllowed(packages, allowed) {
+  const unlisted = packages.filter(({ ident }) => !allowed.includes(ident));
+  if (unlisted.length > 0) {
+    throw new Error(
+      `yarn.lock resolves ${unlisted.map(({ ident, version }) => `${ident}@${version}`).join(", ")} from GitHub Packages. The review archive carries a package from there only when it is listed in .github/scripts/review-archive-packages.json, which is for packages that have been checked to be public.`,
+    );
+  }
+}
 
 // A Sentry DSN as it appears in a built bundle: a public key, a host and a
 // project number.
@@ -177,6 +210,7 @@ export function run(args, env, options = {}) {
   const readProject = (name) => readFileSync(path.join(project, name), "utf8");
   const lock = readProject("yarn.lock");
   const packages = lockedPrivatePackages(lock);
+  checkAllowed(packages, options.allowed ?? allowedPackages());
   const archives =
     packages.length > 0
       ? cacheArchives(

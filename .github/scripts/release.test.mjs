@@ -7,6 +7,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -17,7 +18,12 @@ import { test } from "node:test";
 
 import { collect, verify } from "./artifacts.mjs";
 import { publishRelease, stageAssets } from "./github-release.mjs";
-import { BUILT, packageFile, RELEASED } from "./lib/packages.mjs";
+import {
+  BUILT,
+  packageFile,
+  RELEASED,
+  REVIEW_SOURCES,
+} from "./lib/packages.mjs";
 import { checkStoreVersion, parseReleaseTag } from "./lib/version.mjs";
 import { plan } from "./release-plan.mjs";
 import { storeOutcome, summary } from "./release-summary.mjs";
@@ -170,7 +176,7 @@ test("artifacts: a downloaded copy must match the build's checksums", (t) => {
     { from: path.join(root, "output"), to: dist, version: "1.6.4" },
     { RELEASE_TAG: "v1.6.4", COMMIT: "abc", ERROR_REPORTING: "compiled in" },
   );
-  assert.equal(verify({ dir: dist, digest }), BUILT.length);
+  assert.equal(verify({ dir: dist, digest }), BUILT.length - 1);
   assert.match(
     readFileSync(path.join(dist, "BUILD-INFO.txt"), "utf8"),
     /unsigned/,
@@ -189,6 +195,48 @@ test("artifacts: a downloaded copy must match the build's checksums", (t) => {
     () => verify({ dir: dist, digest }),
     /does not match its checksum/,
   );
+});
+
+test("artifacts: the Firefox review archive joins the artifact only when the run sends to Firefox", (t) => {
+  const root = scratch(t);
+  builtPackages(path.join(root, "output"));
+  const review = packageFile("1.6.4", REVIEW_SOURCES);
+  const collected = (plan, only) => {
+    const dist = path.join(
+      root,
+      `dist-${plan === undefined ? "unset" : plan || "empty"}-${only ? "only" : "all"}`,
+    );
+    const digest = collect(
+      { from: path.join(root, "output"), to: dist, version: "1.6.4", only },
+      { RELEASE_TAG: "v1.6.4", COMMIT: "abc", FIREFOX_PLAN: plan },
+    );
+    const files = readdirSync(dist);
+    assert.equal(
+      verify({ dir: dist, digest }),
+      files.filter((name) => name.endsWith(".zip")).length,
+    );
+    assert.equal(
+      /^Packages: .*amo-sources/m.test(
+        readFileSync(path.join(dist, "BUILD-INFO.txt"), "utf8"),
+      ),
+      files.includes(review),
+    );
+
+    return files.includes(review);
+  };
+
+  for (const plan of [undefined, "", "skip", "check", "blocked"]) {
+    assert.equal(collected(plan), false, `plan ${plan}`);
+  }
+
+  for (const plan of ["upload", "publish"]) {
+    assert.equal(collected(plan), true, `plan ${plan}`);
+  }
+
+  // A caller that names the archive does not get it in a run that sends nowhere.
+  const only = `firefox,sources,${REVIEW_SOURCES}`;
+  assert.equal(collected("skip", only), false);
+  assert.equal(collected("publish", only), true);
 });
 
 /**

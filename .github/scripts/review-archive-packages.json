@@ -1,0 +1,9 @@
+{
+  "about": "The packages from GitHub Packages that the Firefox review archive may carry. The artifact of a run in a public repository can be downloaded by any signed-in GitHub account, so add a package only after checking that it is public: gh api orgs/companionintelligence/packages/npm/<name> --jq .visibility",
+  "packages": [
+    "@companionintelligence/assets",
+    "@companionintelligence/config",
+    "@companionintelligence/content",
+    "@companionintelligence/tokens"
+  ]
+}

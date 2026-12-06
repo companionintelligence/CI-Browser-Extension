@@ -1,9 +1,14 @@
 // The packages a run produces in .output, and which of them a GitHub release
 // carries. Microsoft Edge publishing is on hold, so its package is built but not
-// released. The complete source archive for Firefox review stays with the run
-// and goes to Firefox Add-ons; the release carries WXT's plain source zip.
+// released. The complete source archive for Firefox review is built on every run
+// to prove the package rebuilds from it, but it joins the run's artifact only
+// when the run sends to Firefox Add-ons (see artifacts.mjs); the release carries
+// WXT's plain source zip.
 
 export const PREFIX = "ci-browser-extension";
+
+/** The source archive completed for Firefox review. */
+export const REVIEW_SOURCES = "amo-sources";
 
 export const BUILT = [
   "chrome",
@@ -12,7 +17,7 @@ export const BUILT = [
   "safari",
   "safari-mobile",
   "sources",
-  "amo-sources",
+  REVIEW_SOURCES,
 ];
 
 export const RELEASED = [

@@ -5,7 +5,9 @@
 //   node artifacts.mjs collect --from <.output> --to <dir> --version <x.y.z> [--only a,b]
 //   node artifacts.mjs verify --dir <dir> --digest <sha256 of SHA256SUMS>
 //
-// collect reads RELEASE_TAG, COMMIT and ERROR_REPORTING for BUILD-INFO.txt.
+// collect reads RELEASE_TAG, COMMIT and ERROR_REPORTING for BUILD-INFO.txt, and
+// FIREFOX_PLAN (upload or publish) to know whether the run sends to Firefox
+// Add-ons: only then does the review source archive join the collected packages.
 
 import { createHash } from "node:crypto";
 import {
@@ -19,9 +21,20 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { isMain, runMain, setOutput } from "./lib/actions.mjs";
-import { BUILT, packageFile } from "./lib/packages.mjs";
+import { BUILT, packageFile, REVIEW_SOURCES } from "./lib/packages.mjs";
 
 export const SUMS = "SHA256SUMS";
+
+/**
+ * The review archive holds copies of dependencies that need an account to
+ * download, and the artifact of a run in a public repository can be downloaded
+ * by any signed-in GitHub account. So the archive is attached to a run only when
+ * the run sends it to Firefox Add-ons; every other run builds it, to prove the
+ * package rebuilds from it, and leaves it out.
+ */
+export function sendsToFirefox(env) {
+  return env.FIREFOX_PLAN === "upload" || env.FIREFOX_PLAN === "publish";
+}
 
 export function sha256(file) {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -50,7 +63,9 @@ export function buildInfo({ version, releaseTag, commit, reporting, kinds }) {
 
 export function collect({ from, to, version, only }, env) {
   mkdirSync(to, { recursive: true });
-  const kinds = only ? only.split(",") : BUILT;
+  const kinds = (only ? only.split(",") : BUILT).filter(
+    (kind) => kind !== REVIEW_SOURCES || sendsToFirefox(env),
+  );
   const names = kinds.map((kind) => packageFile(version, kind));
   for (const name of names) {
     copyFileSync(path.join(from, name), path.join(to, name));

@@ -5,7 +5,8 @@ name: Release
 #
 #   plan       checks the inputs; sees only whether each store secret is set
 #   build      packages every browser from the tag (or the selected branch),
-#              completes the Firefox source archive and proves it rebuilds
+#              completes the Firefox source archive and proves it rebuilds; the
+#              archive joins the run's artifact only when the run sends to Firefox
 #   github-release, chrome-web-store, firefox-add-ons
 #              run only when chosen; store secrets reach only the store step
 #   summary    says what actually happened
@@ -195,6 +196,9 @@ jobs:
           COMMIT: ${{ steps.version.outputs.commit }}
           RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
           ERROR_REPORTING: ${{ steps.sources.outputs.error_reporting }}
+          # The Firefox review archive joins the artifact only when this run
+          # sends to Firefox Add-ons.
+          FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
         run: node ../pipeline/.github/scripts/artifacts.mjs collect --from .output --to ../dist --version "$VERSION"
       - name: Keep the packages
         uses: actions/upload-artifact@v4
@@ -203,7 +207,8 @@ jobs:
           path: dist/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          # Two days when the artifact holds the Firefox review archive.
+          retention-days: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && 2 || 14 }}
 
   github-release:
     name: GitHub release

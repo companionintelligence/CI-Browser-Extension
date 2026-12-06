@@ -2,7 +2,8 @@ name: Publish Existing Firefox Release
 
 # Sends the Firefox package of an existing GitHub release to Firefox Add-ons,
 # with a source archive completed so that review can rebuild it. The default,
-# "check", downloads, completes and rebuilds, and sends nothing.
+# "check", downloads, completes and rebuilds, sends nothing and keeps the
+# completed archive out of the run's artifact.
 run-name: >-
   Firefox Add-ons ${{ inputs.release_tag }}:
   ${{ inputs.firefox_add_ons == 'publish' && 'submit for review' || inputs.firefox_add_ons == 'upload' && 'upload only' || 'check only, nothing published' }}
@@ -146,6 +147,9 @@ jobs:
           COMMIT: ${{ steps.version.outputs.commit }}
           RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
           ERROR_REPORTING: ${{ steps.sources.outputs.error_reporting }}
+          # The review archive joins the artifact only when this run sends to
+          # Firefox Add-ons; "check" leaves it out.
+          FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
         run: node ../pipeline/.github/scripts/artifacts.mjs collect --from .output --to ../dist --version "$VERSION" --only firefox,sources,amo-sources
       - name: Keep the packages
         uses: actions/upload-artifact@v4
@@ -154,7 +158,8 @@ jobs:
           path: dist/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          # Two days when the artifact holds the Firefox review archive.
+          retention-days: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && 2 || 14 }}
 
   firefox:
     name: Firefox Add-ons

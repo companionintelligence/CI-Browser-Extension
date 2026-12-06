@@ -256,10 +256,12 @@ The repository includes manually dispatched GitHub Actions workflows:
 | `chrome_publish_type` | `default` | When submitting: `default` publishes on approval, `staged` holds the approved version until it is published in the dashboard |
 | `firefox_add_ons` | `none` | `upload` uploads and validates the package; `publish` submits it as a listed version with its review sources |
 
-Every run keeps the packages as a workflow artifact for 14 days. They are
-unsigned: the stores sign what they accept. A run also completes the
-[Firefox review sources](#firefox-amo) and fails unless rebuilding from them
-gives an identical Firefox package. Only tag builds compile in error reporting.
+Every run keeps the packages as a workflow artifact for 14 days (2 days when
+the run sends to Firefox, because the artifact then also holds the review
+sources). They are unsigned: the stores sign what they accept. A run also
+completes the [Firefox review sources](#firefox-amo) and fails unless
+rebuilding from them gives an identical Firefox package. Only tag builds
+compile in error reporting.
 A store that was chosen but lacks any of its secrets receives nothing, and its
 job fails. The run summary says what happened to each target; only an accepted
 submission reads as submitted. Store review happens after the run, so check the
@@ -310,15 +312,23 @@ Mozilla reviewers rebuild the package from its sources. The review sources
 (`*-amo-sources.zip`) are WXT's source zip plus the archives of the
 `@companionintelligence` packages, which need a GitHub account to download,
 under `.yarn/cache`; a `.yarnrc.yml` that reads them; `SOURCE-BUILD.md`; and,
-for a build with error reporting, the public address compiled into it. They are
-sent to Firefox Add-ons and kept with the workflow run. The GitHub release
+for a build with error reporting, the public address compiled into it. Every
+run builds them, to prove that the package rebuilds from them, but they join
+the run's artifact only when that run sends to Firefox Add-ons (`upload` or
+`publish`), and then for 2 days. Anyone signed in to GitHub can download the
+artifact of a run in this public repository, so the archive carries only the
+packages listed in `.github/scripts/review-archive-packages.json`, which have
+been checked to be public (`gh api orgs/companionintelligence/packages/npm/<name>
+--jq .visibility`). A run stops if `yarn.lock` resolves any other package from
+GitHub Packages: check that package, then add it to the list. The GitHub release
 carries the plain source zip.
 
 To submit a release that already exists, run **Publish Existing Firefox
 Release** with its tag. It downloads the release's Firefox package and sources,
-completes and rebuilds the sources and, by default, stops there (`check`);
-`upload` and `publish` send them to Firefox Add-ons without rebuilding the
-package or changing the release.
+completes and rebuilds the sources and, by default, stops there (`check`, which
+leaves the completed archive out of the run's artifact); `upload` and `publish`
+send them to Firefox Add-ons without rebuilding the package or changing the
+release.
 
 ### Chrome Web Store
 

@@ -45,7 +45,7 @@ export function releaseNotes(tag) {
     "|---|---|",
     `| ${file("chrome")} | Chrome Web Store |`,
     `| ${file("firefox")} | Firefox Add-ons |`,
-    `| ${file("sources")} | Source of the Firefox package. The release workflow submits a complete review archive, which adds the dependencies that need an account to download, and keeps it with the run. |`,
+    `| ${file("sources")} | Source of the Firefox package. What the release workflow submits to Firefox Add-ons for review is this archive completed with the dependencies that need an account to download. |`,
     `| ${file("safari")} | Safari web extension for macOS (manifest version 2) |`,
     `| ${file("safari-mobile")} | Safari web extension for iOS (manifest version 3) |`,
     `| \`${releaseChecksums(tag)}\` | Checksums |`,
