@@ -94,9 +94,11 @@ function findRelease(gh, repo, tag) {
 }
 
 export function publishRelease({ gh, repo, tag, commit, files, work }) {
+  // The full ref: GitHub resolves an annotated tag to the commit it points at.
+  // `commits/tags/<tag>` is read as a commit name and fails with HTTP 422.
   const tagCommit = gh([
     "api",
-    `repos/${repo}/commits/tags/${tag}`,
+    `repos/${repo}/commits/refs/tags/${tag}`,
     "--jq",
     ".sha",
   ]).trim();

@@ -191,6 +191,27 @@ test("artifacts: a downloaded copy must match the build's checksums", (t) => {
   );
 });
 
+/**
+ * What GitHub answers for the commit of a tag. Only the full ref resolves an
+ * annotated tag to its commit; `commits/tags/<tag>` is read as a commit name
+ * and fails with HTTP 422 ("No commit found for SHA"), which is what a real gh
+ * reports. Any other path is a failure here, so a test cannot pass against an
+ * endpoint GitHub does not have.
+ */
+function tagLookup(args, tagCommit, repo = "o/r", tag = "v1.6.4") {
+  const [, endpoint, ...rest] = args;
+  if (
+    endpoint === `repos/${repo}/commits/refs/tags/${tag}` &&
+    rest.join(" ") === "--jq .sha"
+  ) {
+    return `${tagCommit}\n`;
+  }
+
+  throw Object.assign(new Error("exit 1"), {
+    stderr: `gh: No commit found for SHA: ${endpoint} (HTTP 422)\n`,
+  });
+}
+
 /** A stand-in gh holding one release (or none) in memory. */
 function fakeGh({ release, tagCommit = "abc", assetSource }) {
   const calls = [];
@@ -198,7 +219,7 @@ function fakeGh({ release, tagCommit = "abc", assetSource }) {
     calls.push(args);
     const [group, command] = args;
     if (group === "api") {
-      return `${tagCommit}\n`;
+      return tagLookup(args, tagCommit);
     }
 
     if (command === "view") {
@@ -273,6 +294,40 @@ test("github release: stops if the tag moved after the build", (t) => {
   assert.equal(stub.calls.length, 1);
 });
 
+test("github release: finds the commit of an annotated tag by its full ref", (t) => {
+  const { args } = stagedRelease(t);
+  const stub = fakeGh({});
+  publishRelease({ ...args, gh: stub.gh });
+  // GitHub answers `commits/tags/<tag>` with HTTP 422 for an annotated tag, and
+  // every release tag of this repository is annotated.
+  assert.deepEqual(stub.calls[0], [
+    "api",
+    "repos/o/r/commits/refs/tags/v1.6.4",
+    "--jq",
+    ".sha",
+  ]);
+  assert.throws(
+    () =>
+      tagLookup(["api", "repos/o/r/commits/tags/v1.6.4", "--jq", ".sha"], "abc"),
+    (error) => /No commit found for SHA/.test(error.stderr),
+  );
+});
+
+test("github release: a failed tag lookup creates and uploads nothing", (t) => {
+  const { args } = stagedRelease(t);
+  const gh = (a) => {
+    if (a[0] === "api") {
+      throw Object.assign(new Error("exit 1"), {
+        stderr: "gh: No commit found for SHA: tags/v1.6.4 (HTTP 422)\n",
+      });
+    }
+
+    throw new Error(`unexpected gh ${a.slice(0, 2).join(" ")}`);
+  };
+
+  assert.throws(() => publishRelease({ ...args, gh }), /exit 1/);
+});
+
 test("github release: adds only what an existing release lacks", (t) => {
   const { files, args } = stagedRelease(t);
   const present = files
@@ -315,7 +370,7 @@ test("github release: other lookup errors are not read as a missing release", (t
   const { args } = stagedRelease(t);
   const gh = (a) => {
     if (a[0] === "api") {
-      return "abc\n";
+      return tagLookup(a, "abc");
     }
 
     throw Object.assign(new Error("exit 1"), { stderr: "HTTP 502\n" });
