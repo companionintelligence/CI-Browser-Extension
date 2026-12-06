@@ -227,8 +227,7 @@ test("source archive: stops for a GitHub Packages dependency that is not on the 
   };
 
   assert.throws(
-    () =>
-      sources.run(args, env, { exec: counting, allowed: ["@scope/other"] }),
+    () => sources.run(args, env, { exec: counting, allowed: ["@scope/other"] }),
     /@scope\/private@1\.0\.0 from GitHub Packages.*review-archive-packages\.json/,
   );
   assert.equal(calls, 0, "nothing was read from the cache or copied");

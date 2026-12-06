@@ -37,7 +37,6 @@ jobs:
     outputs:
       release_tag: ${{ steps.plan.outputs.release_tag }}
       firefox: ${{ steps.plan.outputs.firefox }}
-      firefox_reason: ${{ steps.plan.outputs.firefox_reason }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -170,14 +169,8 @@ jobs:
       contents: read
     outputs:
       state: ${{ steps.store.outputs.state }}
+      reason: ${{ steps.ready.outputs.reason }}
     steps:
-      - name: Stop when the store is not fully configured
-        if: needs.plan.outputs.firefox == 'blocked'
-        env:
-          REASON: ${{ needs.plan.outputs.firefox_reason }}
-        run: |
-          echo "::error::Nothing was sent to Firefox Add-ons: $REASON"
-          exit 1
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/scripts
@@ -185,6 +178,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      # Read when this job starts, not copied from the plan, so adding a missing
+      # secret and using Re-run failed jobs reaches the store.
+      - name: Stop when the store is not fully configured
+        id: ready
+        env:
+          ACTION: ${{ needs.plan.outputs.firefox }}
+          # Whether each store secret is set, never its value.
+          HAS_AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER != '' }}
+          HAS_AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET != '' }}
+        run: node .github/scripts/release-plan.mjs ready firefox
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.prepare.outputs.artifact }}
@@ -229,7 +232,7 @@ jobs:
           ARTIFACT: ${{ needs.prepare.outputs.artifact }}
           ERROR_REPORTING: ${{ needs.prepare.outputs.error_reporting }}
           FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
-          FIREFOX_REASON: ${{ needs.plan.outputs.firefox_reason }}
+          FIREFOX_REASON: ${{ needs.firefox.outputs.reason }}
           FIREFOX_RESULT: ${{ needs.firefox.result }}
           FIREFOX_STATE: ${{ needs.firefox.outputs.state }}
         run: node .github/scripts/release-summary.mjs

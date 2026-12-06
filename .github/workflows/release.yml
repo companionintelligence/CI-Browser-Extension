@@ -3,12 +3,14 @@ name: Release
 # Builds the store packages and, only when asked, creates the GitHub release and
 # sends packages to the stores. A run with the default inputs publishes nothing.
 #
-#   plan       checks the inputs; sees only whether each store secret is set
+#   plan       checks the inputs and warns about store secrets that are not set;
+#              it sees only whether each is set, never a value
 #   build      packages every browser from the tag (or the selected branch),
 #              completes the Firefox source archive and proves it rebuilds; the
 #              archive joins the run's artifact only when the run sends to Firefox
 #   github-release, chrome-web-store, firefox-add-ons
-#              run only when chosen; store secrets reach only the store step
+#              run only when chosen; a store job checks its secrets as it
+#              starts, and store secrets reach only the step that sends
 #   summary    says what actually happened
 #
 # The scripts come from the ref the run was started on, so an older tag can be
@@ -73,9 +75,7 @@ jobs:
       release_tag: ${{ steps.plan.outputs.release_tag }}
       github_release: ${{ steps.plan.outputs.github_release }}
       chrome: ${{ steps.plan.outputs.chrome }}
-      chrome_reason: ${{ steps.plan.outputs.chrome_reason }}
       firefox: ${{ steps.plan.outputs.firefox }}
-      firefox_reason: ${{ steps.plan.outputs.firefox_reason }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -254,14 +254,8 @@ jobs:
       contents: read
     outputs:
       state: ${{ steps.store.outputs.state }}
+      reason: ${{ steps.ready.outputs.reason }}
     steps:
-      - name: Stop when the store is not fully configured
-        if: needs.plan.outputs.chrome == 'blocked'
-        env:
-          REASON: ${{ needs.plan.outputs.chrome_reason }}
-        run: |
-          echo "::error::Nothing was sent to the Chrome Web Store: $REASON"
-          exit 1
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/scripts
@@ -269,6 +263,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      # Read when this job starts, not copied from the plan, so adding a missing
+      # secret and using Re-run failed jobs reaches the store.
+      - name: Stop when the store is not fully configured
+        id: ready
+        env:
+          ACTION: ${{ needs.plan.outputs.chrome }}
+          # Whether each store secret is set, never its value.
+          HAS_CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID != '' }}
+          HAS_CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID != '' }}
+          HAS_CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID != '' }}
+          HAS_CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET != '' }}
+          HAS_CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN != '' }}
+        run: node .github/scripts/release-plan.mjs ready chrome
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.artifact }}
@@ -299,14 +306,8 @@ jobs:
       contents: read
     outputs:
       state: ${{ steps.store.outputs.state }}
+      reason: ${{ steps.ready.outputs.reason }}
     steps:
-      - name: Stop when the store is not fully configured
-        if: needs.plan.outputs.firefox == 'blocked'
-        env:
-          REASON: ${{ needs.plan.outputs.firefox_reason }}
-        run: |
-          echo "::error::Nothing was sent to Firefox Add-ons: $REASON"
-          exit 1
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/scripts
@@ -314,6 +315,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      # Read when this job starts, not copied from the plan, so adding a missing
+      # secret and using Re-run failed jobs reaches the store.
+      - name: Stop when the store is not fully configured
+        id: ready
+        env:
+          ACTION: ${{ needs.plan.outputs.firefox }}
+          # Whether each store secret is set, never its value.
+          HAS_AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER != '' }}
+          HAS_AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET != '' }}
+        run: node .github/scripts/release-plan.mjs ready firefox
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.artifact }}
@@ -472,11 +483,11 @@ jobs:
           RELEASE_STATE: ${{ needs.github-release.outputs.state }}
           RELEASE_URL: ${{ needs.github-release.outputs.url }}
           CHROME_PLAN: ${{ needs.plan.outputs.chrome }}
-          CHROME_REASON: ${{ needs.plan.outputs.chrome_reason }}
+          CHROME_REASON: ${{ needs.chrome-web-store.outputs.reason }}
           CHROME_RESULT: ${{ needs.chrome-web-store.result }}
           CHROME_STATE: ${{ needs.chrome-web-store.outputs.state }}
           FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
-          FIREFOX_REASON: ${{ needs.plan.outputs.firefox_reason }}
+          FIREFOX_REASON: ${{ needs.firefox-add-ons.outputs.reason }}
           FIREFOX_RESULT: ${{ needs.firefox-add-ons.result }}
           FIREFOX_STATE: ${{ needs.firefox-add-ons.outputs.state }}
         run: node .github/scripts/release-summary.mjs

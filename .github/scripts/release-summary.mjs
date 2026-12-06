@@ -9,6 +9,10 @@
 import { addSummary, isMain, runMain } from "./lib/actions.mjs";
 import { STORES } from "./release-plan.mjs";
 
+/**
+ * `plan` is what was asked of the store (skip, upload or publish). `reason` is
+ * set by the store's own job when it stopped for a missing secret.
+ */
 export function storeOutcome({ planResult, plan, reason, result, state }) {
   if (planResult !== "success") {
     return "NOT PUBLISHED: the run stopped while planning";
@@ -18,10 +22,6 @@ export function storeOutcome({ planResult, plan, reason, result, state }) {
     return "NOT PUBLISHED: not requested";
   }
 
-  if (plan === "blocked") {
-    return `NOT PUBLISHED: ${reason}`;
-  }
-
   if (result === "success") {
     return plan === "publish"
       ? `SUBMITTED, awaiting store review: ${state}`
@@ -29,7 +29,9 @@ export function storeOutcome({ planResult, plan, reason, result, state }) {
   }
 
   if (result === "failure") {
-    return `FAILED${state ? `: ${state}` : ""}. Check the job log and the store dashboard.`;
+    return reason
+      ? `NOT PUBLISHED: ${reason}`
+      : `FAILED${state ? `: ${state}` : ""}. Check the job log and the store dashboard.`;
   }
 
   if (result === "cancelled") {

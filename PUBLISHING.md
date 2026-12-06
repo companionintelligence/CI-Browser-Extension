@@ -262,18 +262,22 @@ sources). They are unsigned: the stores sign what they accept. A run also
 completes the [Firefox review sources](#firefox-amo) and fails unless
 rebuilding from them gives an identical Firefox package. Only tag builds
 compile in error reporting.
-A store that was chosen but lacks any of its secrets receives nothing, and its
-job fails. The run summary says what happened to each target; only an accepted
-submission reads as submitted. Store review happens after the run, so check the
-public listing before calling a version live. Microsoft Edge is built, but
-neither released nor published.
+A store that was chosen but lacks any of its secrets receives nothing: the plan
+warns, and the store's job stops as it starts, after the GitHub release, if one
+was chosen, has been created. The job reads its secrets when it starts, so
+adding the missing ones and using **Re-run failed jobs** reaches the store. The
+run summary says what happened to each target; only an accepted submission reads
+as submitted. Store review happens after the run, so check the public listing
+before calling a version live. Microsoft Edge is built, but neither released nor
+published.
 
 For example, tag `v1.6.4`, then run **Release** with `release_tag=v1.6.4` to
 build and check it, and run it again with `github_release`,
 `chrome_web_store` and `firefox_add_ons` set to release it. To retry only a
-store after the release exists, run it again with `github_release` off (or use
-**Re-run failed jobs**, which reuses the same packages): a new build's files
-differ from the released ones, and the release is never overwritten.
+store after the release exists, use **Re-run failed jobs**, which reuses the
+same packages while the run's artifact is kept, or run it again with
+`github_release` off: a new build's files differ from the released ones, and the
+release is never overwritten.
 
 CI produces the raw Safari web-extension bundles; it does not run
 `safari-web-extension-converter` or Xcode. Wrapping, signing and App Store
@@ -283,8 +287,9 @@ submission happen outside this repo (see
 ## CI/CD Auto-Publish Setup
 
 **A store's first submission has to happen manually** (as described earlier in
-this doc); the APIs only update an existing listing. The workflows read each
-store's secrets only in the step that talks to that store.
+this doc); the APIs only update an existing listing. The workflows read the
+value of each store secret only in the step that talks to that store; the plan
+and the store job's first step learn only whether each one is set.
 
 Add secrets with `gh secret set NAME --repo companionintelligence/CI-Browser-Extension`
 (it prompts for the value — nothing gets typed on the command line or pasted
@@ -293,9 +298,9 @@ in the GitHub UI. Whoever holds each store's developer account should be the
 one generating and adding these, since they require access to the
 manually-submitted listing. Then run **Verify Store Credentials**, which signs
 in to each configured store and reads the listing without changing it. A
-release run sends to a store only when its input chooses that store, and fails
-if the chosen store lacks a secret. No `STORE_PUBLISH_OPTIONAL` repository
-variable is needed.
+release run sends to a store only when its input chooses that store, and that
+store's job stops, sending nothing, if the store lacks a secret when the job
+starts. No `STORE_PUBLISH_OPTIONAL` repository variable is needed.
 
 ### Firefox AMO
 

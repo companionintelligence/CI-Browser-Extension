@@ -25,7 +25,7 @@ import {
   REVIEW_SOURCES,
 } from "./lib/packages.mjs";
 import { checkStoreVersion, parseReleaseTag } from "./lib/version.mjs";
-import { plan } from "./release-plan.mjs";
+import { plan, run } from "./release-plan.mjs";
 import { storeOutcome, summary } from "./release-summary.mjs";
 import { artifactName, releaseVersion } from "./release-version.mjs";
 
@@ -122,7 +122,7 @@ test("plan: anything beyond building needs a tag", () => {
   assert.throws(() => plan({ RELEASE_TAG: "main" }), /vMAJOR/);
 });
 
-test("plan: a store is used only with its complete secret set", () => {
+test("plan: a store keeps what was asked of it, and a missing secret is a warning", () => {
   const env = {
     RELEASE_TAG: "v1.6.4",
     CHROME_ACTION: "publish",
@@ -130,24 +130,75 @@ test("plan: a store is used only with its complete secret set", () => {
   };
   const ready = plan({ ...env, ...ALL_SECRETS });
   assert.equal(ready.chrome.state, "publish");
+  assert.equal(ready.chrome.reason, "");
   assert.equal(ready.firefox.state, "upload");
 
+  // The plan does not stop a store: its job checks the secrets as it starts,
+  // so a secret added after the plan is read by a re-run of that job.
   const partial = plan({
     ...env,
     ...ALL_SECRETS,
     HAS_CHROME_PUBLISHER_ID: "false",
   });
-  assert.equal(partial.chrome.state, "blocked");
+  assert.equal(partial.chrome.state, "publish");
   assert.match(
     partial.chrome.reason,
     /partially configured.*CHROME_PUBLISHER_ID/,
   );
-  assert.equal(partial.firefox.state, "upload");
+  assert.equal(partial.firefox.reason, "");
 
   const none = plan(env);
-  assert.equal(none.chrome.state, "blocked");
+  assert.equal(none.chrome.state, "publish");
   assert.doesNotMatch(none.chrome.reason, /partially/);
-  assert.equal(none.firefox.state, "blocked");
+  assert.equal(none.firefox.state, "upload");
+  assert.match(none.firefox.reason, /AMO_JWT_ISSUER, AMO_JWT_SECRET/);
+});
+
+test("ready: a store job reads its secrets as it starts", (t) => {
+  const dir = scratch(t);
+  const output = path.join(dir, "output");
+  const env = (extra) => ({ GITHUB_OUTPUT: output, ...extra });
+  const secrets = (names) =>
+    Object.fromEntries(
+      Object.keys(ALL_SECRETS).map((name) => [
+        name,
+        names.some((set) => name.endsWith(set)) ? "true" : "false",
+      ]),
+    );
+
+  // The first attempt: the Chrome secrets are not set. The job stops, before
+  // anything is downloaded, and leaves the reason for the run summary.
+  assert.throws(
+    () => run(["ready", "chrome"], env({ ACTION: "upload" })),
+    /Nothing was sent to Chrome Web Store: upload was requested, but these secrets are not set: CHROME_EXTENSION_ID/,
+  );
+  assert.match(
+    readFileSync(output, "utf8"),
+    /^reason=upload was requested, but these secrets are not set/m,
+  );
+
+  // The same job after the secrets were added, with the same plan output.
+  rmSync(output);
+  run(["ready", "chrome"], env({ ACTION: "publish", ...ALL_SECRETS }));
+  assert.equal(readFileSync(output, "utf8"), "reason=\n");
+
+  // One store's secrets say nothing about the other's.
+  assert.throws(
+    () =>
+      run(
+        ["ready", "firefox"],
+        env({
+          ACTION: "publish",
+          ...secrets(["CHROME_EXTENSION_ID", "CHROME_CLIENT_ID"]),
+        }),
+      ),
+    /Nothing was sent to Firefox Add-ons.*AMO_JWT_ISSUER, AMO_JWT_SECRET/,
+  );
+  assert.throws(
+    () => run(["ready", "firefox"], env({ ACTION: "skip", ...ALL_SECRETS })),
+    /not requested/,
+  );
+  assert.throws(() => run(["ready", "edge"], env({})), /Unknown store/);
 });
 
 test("plan: unknown choices are refused", () => {
@@ -225,7 +276,7 @@ test("artifacts: the Firefox review archive joins the artifact only when the run
     return files.includes(review);
   };
 
-  for (const plan of [undefined, "", "skip", "check", "blocked"]) {
+  for (const plan of [undefined, "", "skip", "check"]) {
     assert.equal(collected(plan), false, `plan ${plan}`);
   }
 
@@ -356,7 +407,10 @@ test("github release: finds the commit of an annotated tag by its full ref", (t)
   ]);
   assert.throws(
     () =>
-      tagLookup(["api", "repos/o/r/commits/tags/v1.6.4", "--jq", ".sha"], "abc"),
+      tagLookup(
+        ["api", "repos/o/r/commits/tags/v1.6.4", "--jq", ".sha"],
+        "abc",
+      ),
     (error) => /No commit found for SHA/.test(error.stderr),
   );
 });
@@ -430,7 +484,7 @@ test("github release: other lookup errors are not read as a missing release", (t
 test("summary: only a successful submission reads as submitted", () => {
   const base = {
     planResult: "success",
-    reason: "secrets missing",
+    reason: "",
     state: "submitted 1.6.4: PENDING_REVIEW",
   };
   assert.match(
@@ -439,7 +493,6 @@ test("summary: only a successful submission reads as submitted", () => {
   );
   for (const [planned, result] of [
     ["skip", "skipped"],
-    ["blocked", "failure"],
     ["upload", "success"],
     ["publish", "skipped"],
     ["publish", ""],
@@ -454,6 +507,17 @@ test("summary: only a successful submission reads as submitted", () => {
   assert.match(
     storeOutcome({ ...base, plan: "publish", result: "failure" }),
     /^FAILED/,
+  );
+  // A store job that stopped for a missing secret says so, in its own words.
+  const reason =
+    "publish was requested, but these secrets are not set: AMO_JWT_SECRET";
+  assert.equal(
+    storeOutcome({ ...base, reason, plan: "publish", result: "failure" }),
+    `NOT PUBLISHED: ${reason}`,
+  );
+  assert.match(
+    storeOutcome({ ...base, reason, plan: "publish", result: "success" }),
+    /^SUBMITTED/,
   );
   assert.match(
     storeOutcome({ ...base, plan: "publish", result: "cancelled" }),

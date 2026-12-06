@@ -1,10 +1,17 @@
 #!/usr/bin/env node
-// Decides what a release run will do, from its inputs and from which store
-// secrets exist. It is told only whether each secret is set, never a value.
+// Decides what a release run will do, from its inputs. It is told only whether
+// each store secret is set, never a value.
 //
-// A store the run was not asked to touch is "skip". A store it was asked to
-// touch is "upload" or "publish" when every secret is set, and "blocked"
-// otherwise: the packages are still built, and that store's job fails.
+//   node release-plan.mjs           the plan job: what the run was asked to do
+//   node release-plan.mjs ready <chrome|firefox>
+//                                   a store job, as it starts: are its secrets set?
+//
+// A store the run was not asked to touch is "skip"; one it was asked to touch is
+// "upload" or "publish". When some of that store's secrets are not set, the plan
+// says so with a warning and a reason, but the plan is not what stops the store:
+// its job checks the secrets again when it starts. Whether they are set is then
+// read at that moment, so after a secret is added, "Re-run failed jobs" reaches
+// the store, where a result copied from the plan would still say "blocked".
 
 import {
   addSummary,
@@ -33,6 +40,10 @@ const ACTIONS = {
   publish: "publish",
 };
 
+/**
+ * What was asked of a store: its state is "skip", "upload" or "publish". The
+ * reason is empty unless a secret is not set, and then it names the missing ones.
+ */
 export function planStore(store, requested, env) {
   const action = ACTIONS[requested ?? ""];
   if (!action) {
@@ -42,7 +53,7 @@ export function planStore(store, requested, env) {
   }
 
   if (action === "skip") {
-    return { state: "skip", reason: "not requested" };
+    return { state: "skip", reason: "" };
   }
 
   const { secrets } = STORES[store];
@@ -55,9 +66,38 @@ export function planStore(store, requested, env) {
     missing.length < secrets.length ? " (partially configured)" : "";
 
   return {
-    state: "blocked",
+    state: action,
     reason: `${action} was requested, but these secrets are not set${partial}: ${missing.join(", ")}`,
   };
+}
+
+/**
+ * A store's job runs this as it starts, with the secrets as they are now. It
+ * stops the job, before anything is downloaded or sent, when one is not set, and
+ * leaves the reason as an output for the run summary.
+ */
+export function checkStore(store, env) {
+  if (!STORES[store]) {
+    throw new Error(`Unknown store "${store}": use chrome or firefox.`);
+  }
+
+  // ACTION is the plan's state for the store: skip, upload or publish.
+  const { label } = STORES[store];
+  const { state, reason } = planStore(
+    store,
+    env.ACTION === "skip" ? "none" : env.ACTION,
+    env,
+  );
+  if (state === "skip") {
+    throw new Error(`${label} was not requested for this run.`);
+  }
+
+  setOutput("reason", reason, env);
+  if (reason) {
+    throw new Error(`Nothing was sent to ${label}: ${reason}.`);
+  }
+
+  console.log(`${label}: ${state}, with every secret set.`);
 }
 
 export function plan(env) {
@@ -92,24 +132,33 @@ function describe(store, result) {
     return "not requested: nothing is sent to this store";
   }
 
-  if (result.state === "blocked") {
-    return `blocked: ${result.reason}`;
-  }
+  const what =
+    result.state === "upload"
+      ? `upload the ${STORES[store].label} package without submitting it`
+      : "upload and submit for review";
 
-  return result.state === "upload"
-    ? `upload the ${STORES[store].label} package without submitting it`
-    : "upload and submit for review";
+  return result.reason
+    ? `${what}. Its job will stop unless the secrets are set when it starts: ${result.reason}`
+    : what;
 }
 
-export function run(_args, env) {
+export function run(args, env) {
+  if (args[0] === "ready") {
+    checkStore(args[1], env);
+
+    return;
+  }
+
   const result = plan(env);
   setOutput("release_tag", result.releaseTag, env);
   setOutput("github_release", String(result.githubRelease), env);
   for (const store of ["chrome", "firefox"]) {
     setOutput(store, result[store].state, env);
-    setOutput(`${store}_reason`, result[store].reason, env);
-    if (result[store].state === "blocked") {
-      annotate("warning", `${STORES[store].label}: ${result[store].reason}.`);
+    if (result[store].reason) {
+      annotate(
+        "warning",
+        `${STORES[store].label}: ${result[store].reason}. Its job stops unless they are set when it starts.`,
+      );
     }
   }
 
