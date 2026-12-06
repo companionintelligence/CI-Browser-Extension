@@ -1,5 +1,26 @@
 name: Release
 
+# Builds the store packages and, only when asked, creates the GitHub release and
+# sends packages to the stores. A run with the default inputs publishes nothing.
+#
+#   plan       checks the inputs and warns about store secrets that are not set;
+#              it sees only whether each is set, never a value
+#   build      packages every browser from the tag (or the selected branch),
+#              completes the Firefox source archive and proves it rebuilds; the
+#              archive joins the run's artifact only when the run sends to Firefox
+#   github-release, chrome-web-store, firefox-add-ons
+#              run only when chosen; a store job checks its secrets as it
+#              starts, and store secrets reach only the step that sends
+#   summary    says what actually happened
+#
+# The scripts come from the ref the run was started on, so an older tag can be
+# released with the current checks. See PUBLISHING.md.
+run-name: >-
+  Release ${{ inputs.release_tag || github.ref_name }}:
+  ${{ (inputs.github_release || (inputs.chrome_web_store != '' && inputs.chrome_web_store != 'none') || (inputs.firefox_add_ons != '' && inputs.firefox_add_ons != 'none'))
+  && format('GitHub release {0}, Chrome {1}, Firefox {2}', inputs.github_release && 'yes' || 'no', inputs.chrome_web_store, inputs.firefox_add_ons)
+  || 'build only, nothing published' }}
+
 # >>> ci-local:gated original triggers below, restore with `ci-local restore`
 # on:
 #   push:
@@ -10,489 +31,463 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing release tag to publish (must match package.json, e.g. v1.6.0)'
-        required: true
+        description: 'Tag to package, matching package.json (e.g. v1.6.4). Empty: dry run from the selected branch'
+        required: false
         type: string
+        default: ''
+      github_release:
+        description: 'Create the GitHub release for the tag and attach the packages'
+        required: false
+        type: boolean
+        default: false
+      chrome_web_store:
+        description: 'Chrome Web Store: nothing, upload a draft, or upload and submit for review'
+        required: false
+        type: choice
+        options: [none, upload, publish]
+        default: none
+      chrome_publish_type:
+        description: 'When submitting to Chrome: publish on approval, or hold (staged) until published in the dashboard'
+        required: false
+        type: choice
+        options: [default, staged]
+        default: default
+      firefox_add_ons:
+        description: 'Firefox Add-ons: nothing, upload and validate, or upload and submit with the sources'
+        required: false
+        type: choice
+        options: [none, upload, publish]
+        default: none
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
-  release:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+      github_release: ${{ steps.plan.outputs.github_release }}
+      chrome: ${{ steps.plan.outputs.chrome }}
+      firefox: ${{ steps.plan.outputs.firefox }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Plan the run
+        id: plan
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GITHUB_RELEASE: ${{ inputs.github_release }}
+          CHROME_ACTION: ${{ inputs.chrome_web_store }}
+          CHROME_PUBLISH_TYPE: ${{ inputs.chrome_publish_type }}
+          FIREFOX_ACTION: ${{ inputs.firefox_add_ons }}
+          # Whether each store secret is set, never its value.
+          HAS_CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID != '' }}
+          HAS_CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID != '' }}
+          HAS_CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID != '' }}
+          HAS_CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET != '' }}
+          HAS_CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN != '' }}
+          HAS_AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER != '' }}
+          HAS_AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET != '' }}
+        run: node .github/scripts/release-plan.mjs
+
+  build:
+    name: Build packages
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+      artifact: ${{ steps.version.outputs.artifact }}
+      error_reporting: ${{ steps.sources.outputs.error_reporting }}
+      sums_sha256: ${{ steps.collect.outputs.sums_sha256 }}
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@v4
+        with:
+          path: pipeline
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Check out the source to package
+        uses: actions/checkout@v4
+        with:
+          path: src
+          ref: ${{ needs.plan.outputs.release_tag != '' && format('refs/tags/{0}', needs.plan.outputs.release_tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@companionintelligence'
+      - name: Enable Corepack (yarn 4)
+        run: corepack enable
+      - name: Check the version
+        id: version
+        working-directory: src
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+        run: node ../pipeline/.github/scripts/release-version.mjs
+      - name: Install dependencies
+        working-directory: src
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: yarn install --immutable
+      - name: Lint
+        working-directory: src
+        run: yarn lint
+      - name: Type check
+        working-directory: src
+        run: yarn compile
+      - name: Test
+        working-directory: src
+        run: yarn test
+      - name: Test the release scripts
+        working-directory: pipeline
+        run: node --test .github/scripts/*.test.mjs
+      - name: Create store packages
+        working-directory: src
+        env:
+          # Only tag builds report errors. WXT bakes the value into the bundle;
+          # unset, the build carries no address and reports nothing.
+          WXT_SENTRY_DSN: ${{ needs.plan.outputs.release_tag != '' && secrets.SENTRY_DSN_BROWSER_EXTENSION || '' }}
+        run: yarn prepare:store
+      - name: Complete the source archive for Firefox review
+        id: sources
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          node ../pipeline/.github/scripts/source-archive.mjs --project .
+          --sources ".output/ci-browser-extension-$VERSION-sources.zip"
+          --package ".output/ci-browser-extension-$VERSION-firefox.zip"
+          --out ".output/ci-browser-extension-$VERSION-amo-sources.zip"
+      - name: Check the packages
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node ../pipeline/.github/scripts/verify-packages.mjs --dir .output --version "$VERSION"
+      - name: Rebuild the Firefox package from the source archive
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          bash ../pipeline/.github/scripts/rebuild-from-sources.sh
+          ".output/ci-browser-extension-$VERSION-amo-sources.zip"
+          ".output/ci-browser-extension-$VERSION-firefox.zip"
+      - name: Collect the packages
+        id: collect
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          ERROR_REPORTING: ${{ steps.sources.outputs.error_reporting }}
+          # The Firefox review archive joins the artifact only when this run
+          # sends to Firefox Add-ons.
+          FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
+        run: node ../pipeline/.github/scripts/artifacts.mjs collect --from .output --to ../dist --version "$VERSION"
+      - name: Keep the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.artifact }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          # Two days when the artifact holds the Firefox review archive.
+          retention-days: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && 2 || 14 }}
+
+  github-release:
+    name: GitHub release
+    needs: [plan, build]
+    if: needs.plan.outputs.github_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: read
-
-    # Store-credential gates MUST live at job level.
-    #
-    # These flags used to be declared in each publish step's own `env:` block and
-    # read back from that same step's `if:` (e.g. `if: env.CHROME_CLIENT_ID != ''`).
-    # A step's `if:` is evaluated before that step's `env:` is applied, so the
-    # `env` context there only ever contains workflow- and job-level variables —
-    # the expression was reading an undefined value, compared it to '', and was
-    # therefore ALWAYS FALSE. Every store publish step silently skipped on every
-    # release, including Firefox, whose AMO credentials have been present since
-    # 2026-07-29. The workflow still reported green, so nothing surfaced it.
-    #
-    # Hoisting the gates here is the same pattern CI-Hub (desktop-release.yml)
-    # and CI-Capture (release.yml) already use for their signing gates.
-    env:
-      FIREFOX_READY: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' && 'true' || 'false' }}
-      CHROME_READY: ${{ secrets.CHROME_CLIENT_ID != '' && secrets.CHROME_CLIENT_SECRET != '' && secrets.CHROME_REFRESH_TOKEN != '' && secrets.CHROME_EXTENSION_ID != '' && 'true' || 'false' }}
-      # EDGE_READY: ${{ secrets.EDGE_PRODUCT_ID != '' && secrets.EDGE_CLIENT_ID != '' && secrets.EDGE_API_KEY != '' && 'true' || 'false' }}
-      # Per-secret presence, so the preflight can name exactly what is missing.
-      HAS_AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER != '' && 'true' || 'false' }}
-      HAS_AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET != '' && 'true' || 'false' }}
-      HAS_CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID != '' && 'true' || 'false' }}
-      HAS_CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET != '' && 'true' || 'false' }}
-      HAS_CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN != '' && 'true' || 'false' }}
-      HAS_CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID != '' && 'true' || 'false' }}
-      # HAS_EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID != '' && 'true' || 'false' }}
-      # HAS_EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID != '' && 'true' || 'false' }}
-      # HAS_EDGE_API_KEY: ${{ secrets.EDGE_API_KEY != '' && 'true' || 'false' }}
-
+    outputs:
+      state: ${{ steps.release.outputs.state }}
+      url: ${{ steps.release.outputs.url }}
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - name: Check the packages against the build's checksums
+        env:
+          DIGEST: ${{ needs.build.outputs.sums_sha256 }}
+        run: node .github/scripts/artifacts.mjs verify --dir dist --digest "$DIGEST"
+      - name: Create the release or add its missing files
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: node .github/scripts/github-release.mjs --dir dist
 
-    - name: Validate release tag
-      env:
-        RELEASE_TAG: ${{ inputs.release_tag }}
-      shell: bash
-      run: |
-        if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "Release tag must use the vMAJOR.MINOR.PATCH form (for example, v1.6.0)." >&2
-          exit 1
-        fi
-        package_version=$(node -p "require('./package.json').version")
-        if [[ "$RELEASE_TAG" != "v${package_version}" ]]; then
-          echo "Tag $RELEASE_TAG does not match package version $package_version." >&2
-          exit 1
-        fi
+  chrome-web-store:
+    name: Chrome Web Store
+    needs: [plan, build, github-release]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.chrome != 'skip' && (needs.github-release.result == 'success' || needs.github-release.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.store.outputs.state }}
+      reason: ${{ steps.ready.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      # Read when this job starts, not copied from the plan, so adding a missing
+      # secret and using Re-run failed jobs reaches the store.
+      - name: Stop when the store is not fully configured
+        id: ready
+        env:
+          ACTION: ${{ needs.plan.outputs.chrome }}
+          # Whether each store secret is set, never its value.
+          HAS_CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID != '' }}
+          HAS_CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID != '' }}
+          HAS_CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID != '' }}
+          HAS_CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET != '' }}
+          HAS_CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN != '' }}
+        run: node .github/scripts/release-plan.mjs ready chrome
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - name: Check the packages against the build's checksums
+        env:
+          DIGEST: ${{ needs.build.outputs.sums_sha256 }}
+        run: node .github/scripts/artifacts.mjs verify --dir dist --digest "$DIGEST"
+      - name: Send the package to the Chrome Web Store
+        id: store
+        env:
+          ACTION: ${{ needs.plan.outputs.chrome }}
+          PACKAGE: dist/ci-browser-extension-${{ needs.build.outputs.version }}-chrome.zip
+          CHROME_PUBLISH_TYPE: ${{ inputs.chrome_publish_type }}
+          CHROME_EXTENSION_ID: ${{ (needs.plan.outputs.chrome == 'upload' || needs.plan.outputs.chrome == 'publish') && secrets.CHROME_EXTENSION_ID || '' }}
+          CHROME_PUBLISHER_ID: ${{ (needs.plan.outputs.chrome == 'upload' || needs.plan.outputs.chrome == 'publish') && secrets.CHROME_PUBLISHER_ID || '' }}
+          CHROME_CLIENT_ID: ${{ (needs.plan.outputs.chrome == 'upload' || needs.plan.outputs.chrome == 'publish') && secrets.CHROME_CLIENT_ID || '' }}
+          CHROME_CLIENT_SECRET: ${{ (needs.plan.outputs.chrome == 'upload' || needs.plan.outputs.chrome == 'publish') && secrets.CHROME_CLIENT_SECRET || '' }}
+          CHROME_REFRESH_TOKEN: ${{ (needs.plan.outputs.chrome == 'upload' || needs.plan.outputs.chrome == 'publish') && secrets.CHROME_REFRESH_TOKEN || '' }}
+        run: node .github/scripts/chrome-web-store.mjs "$ACTION" "$PACKAGE"
 
-    # Runs before install/build so a credential gap costs seconds, not a full
-    # release build, and so the tag author sees the failure immediately.
-    - name: Require store publishing credentials
-      shell: bash
-      env:
-        STORE_PUBLISH_OPTIONAL: ${{ vars.STORE_PUBLISH_OPTIONAL }}
-      run: |
-        set -euo pipefail
+  firefox-add-ons:
+    name: Firefox Add-ons
+    needs: [plan, build, github-release]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.firefox != 'skip' && (needs.github-release.result == 'success' || needs.github-release.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.store.outputs.state }}
+      reason: ${{ steps.ready.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      # Read when this job starts, not copied from the plan, so adding a missing
+      # secret and using Re-run failed jobs reaches the store.
+      - name: Stop when the store is not fully configured
+        id: ready
+        env:
+          ACTION: ${{ needs.plan.outputs.firefox }}
+          # Whether each store secret is set, never its value.
+          HAS_AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER != '' }}
+          HAS_AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET != '' }}
+        run: node .github/scripts/release-plan.mjs ready firefox
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - name: Check the packages against the build's checksums
+        env:
+          DIGEST: ${{ needs.build.outputs.sums_sha256 }}
+        run: node .github/scripts/artifacts.mjs verify --dir dist --digest "$DIGEST"
+      - name: Send the package to Firefox Add-ons
+        id: store
+        env:
+          ACTION: ${{ needs.plan.outputs.firefox }}
+          PACKAGE: dist/ci-browser-extension-${{ needs.build.outputs.version }}-firefox.zip
+          SOURCES: dist/ci-browser-extension-${{ needs.build.outputs.version }}-amo-sources.zip
+          AMO_JWT_ISSUER: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && secrets.AMO_JWT_ISSUER || '' }}
+          AMO_JWT_SECRET: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && secrets.AMO_JWT_SECRET || '' }}
+        run: node .github/scripts/firefox-add-ons.mjs "$ACTION" "$PACKAGE" "$SOURCES"
 
-        # Comma-separated store keys (firefox, chrome, edge) that are allowed to
-        # have NO credentials at all. Waiving a store means its zip is attached
-        # to the release for manual upload and nothing auto-publishes. A store
-        # that is only PARTIALLY configured always fails, waived or not — half a
-        # credential set is a mistake, never an intentional opt-out.
-        waived=",$(printf '%s' "${STORE_PUBLISH_OPTIONAL:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'),"
-        fatal=0
+  # Microsoft Edge publishing is on hold: the run builds the Edge package but
+  # sends it nowhere. The job below is kept for when Edge is approved. v1.1 is
+  # the supported Microsoft Edge Add-ons Update API. It authenticates with the
+  # Partner Center API key and Client ID; the old v1 bearer-token flow was
+  # retired by Microsoft after 2024. The first listing still must be
+  # created/submitted in Partner Center before this update API can be used.
+  # To restore it, also add an edge_add_ons choice, plan it in release-plan.mjs
+  # and report it in release-summary.mjs.
+  #
+  # edge-add-ons:
+  #   name: Microsoft Edge Add-ons
+  #   needs: [plan, build, github-release]
+  #   runs-on: ubuntu-latest
+  #   permissions:
+  #     contents: read
+  #   steps:
+  #     - uses: actions/download-artifact@v4
+  #       with:
+  #         name: ${{ needs.build.outputs.artifact }}
+  #         path: dist
+  #     - name: Publish to Microsoft Edge Add-ons
+  #       env:
+  #         EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+  #         EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+  #         EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+  #         RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+  #         EDGE_ZIP: dist/ci-browser-extension-${{ needs.build.outputs.version }}-edge.zip
+  #       run: |
+  #         set -euo pipefail
+  #         API_ROOT="https://api.addons.microsoftedge.microsoft.com/v1/products/$EDGE_PRODUCT_ID"
+  #         TMP_DIR=$(mktemp -d)
+  #         trap 'rm -rf "$TMP_DIR"' EXIT
+  #         EDGE_AUTH_HEADERS=(
+  #           -H "Authorization: ApiKey $EDGE_API_KEY"
+  #           -H "X-ClientID: $EDGE_CLIENT_ID"
+  #         )
+  #
+  #         operation_id_from_headers() {
+  #           local location
+  #           location=$(awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); print $2 }' "$1" | tail -n 1)
+  #           local operation_id="${location##*/}"
+  #           operation_id="${operation_id%%\?*}"
+  #           if [[ -z "$operation_id" || ! "$operation_id" =~ ^[[:alnum:]_.~-]+$ ]]; then
+  #             echo "Edge API did not return a usable operation ID." >&2
+  #             return 1
+  #           fi
+  #           printf '%s' "$operation_id"
+  #         }
+  #
+  #         wait_for_operation() {
+  #           local url="$1" label="$2" response="$3" http_code status attempt
+  #           for attempt in $(seq 1 30); do
+  #             http_code=$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
+  #               "${EDGE_AUTH_HEADERS[@]}" "$url")
+  #             if [[ "$http_code" != "200" ]]; then
+  #               echo "Edge $label status check returned HTTP $http_code." >&2
+  #               return 1
+  #             fi
+  #             status=$(jq -r '.status // empty' "$response")
+  #             echo "Edge $label status attempt $attempt/30: $status"
+  #             case "$status" in
+  #               Succeeded) return 0 ;;
+  #               Failed)
+  #                 jq -r '"Edge operation failed: " + (.errorCode // "unknown") + ": " + (.message // "no details")' "$response" >&2
+  #                 return 1
+  #                 ;;
+  #               InProgress) sleep 10 ;;
+  #               *) echo "Edge API returned an unexpected $label status." >&2; return 1 ;;
+  #             esac
+  #           done
+  #           echo "Timed out waiting for the Edge $label operation." >&2
+  #           return 1
+  #         }
+  #
+  #         UPLOAD_HEADERS="$TMP_DIR/upload.headers"
+  #         UPLOAD_BODY="$TMP_DIR/upload.json"
+  #         UPLOAD_HTTP_CODE=$(curl --silent --show-error --dump-header "$UPLOAD_HEADERS" \
+  #           --output "$UPLOAD_BODY" --write-out '%{http_code}' --request POST \
+  #           "${EDGE_AUTH_HEADERS[@]}" \
+  #           -H "Content-Type: application/zip" \
+  #           --data-binary "@$EDGE_ZIP" \
+  #           "$API_ROOT/submissions/draft/package")
+  #         if [[ "$UPLOAD_HTTP_CODE" != "202" ]]; then
+  #           echo "Edge package upload returned HTTP $UPLOAD_HTTP_CODE." >&2
+  #           jq -r '.message // .errorCode // empty' "$UPLOAD_BODY" >&2 || true
+  #           exit 1
+  #         fi
+  #         UPLOAD_OPERATION_ID=$(operation_id_from_headers "$UPLOAD_HEADERS")
+  #         wait_for_operation \
+  #           "$API_ROOT/submissions/draft/package/operations/$UPLOAD_OPERATION_ID" \
+  #           "package upload" "$TMP_DIR/upload-status.json"
+  #
+  #         PUBLISH_NOTES=$(jq -nc --arg notes "Companion Intelligence ${RELEASE_TAG} submission." '{notes: $notes}')
+  #         PUBLISH_HEADERS="$TMP_DIR/publish.headers"
+  #         PUBLISH_BODY="$TMP_DIR/publish.json"
+  #         PUBLISH_HTTP_CODE=$(curl --silent --show-error --dump-header "$PUBLISH_HEADERS" \
+  #           --output "$PUBLISH_BODY" --write-out '%{http_code}' --request POST \
+  #           "${EDGE_AUTH_HEADERS[@]}" \
+  #           -H "Content-Type: application/json" \
+  #           --data "$PUBLISH_NOTES" \
+  #           "$API_ROOT/submissions")
+  #         if [[ "$PUBLISH_HTTP_CODE" != "202" ]]; then
+  #           echo "Edge submission request returned HTTP $PUBLISH_HTTP_CODE." >&2
+  #           jq -r '.message // .errorCode // empty' "$PUBLISH_BODY" >&2 || true
+  #           exit 1
+  #         fi
+  #         PUBLISH_OPERATION_ID=$(operation_id_from_headers "$PUBLISH_HEADERS")
+  #         wait_for_operation \
+  #           "$API_ROOT/submissions/operations/$PUBLISH_OPERATION_ID" \
+  #           "submission" "$TMP_DIR/publish-status.json"
+  #         echo "Edge accepted the submission for certification; store review and public availability may still be pending."
 
-        check_store() {
-          local key="$1" label="$2" howto="$3"
-          shift 3
-          local missing=() present=0 total=0 name flag
-          while [ "$#" -gt 0 ]; do
-            name="$1"; flag="$2"; shift 2
-            total=$((total + 1))
-            if [ "$flag" = "true" ]; then
-              present=$((present + 1))
-            else
-              missing+=("$name")
-            fi
-          done
-
-          if [ "${#missing[@]}" -eq 0 ]; then
-            echo "$label: all $total credentials present — this release will submit to the store."
-            return 0
-          fi
-
-          if [ "$present" -gt 0 ]; then
-            echo "::error::$label is PARTIALLY configured ($present of $total secrets set). Missing: ${missing[*]}. A partial credential set cannot publish, and skipping it silently is what this check exists to prevent. Set the missing secrets, or clear all $total to waive the store deliberately."
-            fatal=1
-            return 0
-          fi
-
-          if [[ "$waived" == *",$key,"* ]]; then
-            echo "::warning::$label has no publishing credentials and is waived via the STORE_PUBLISH_OPTIONAL repository variable. The store package is still attached to the release for manual upload. $howto"
-            return 0
-          fi
-
-          echo "::error::$label has NO publishing credentials, so this release would not reach the store. Missing all $total: ${missing[*]}. $howto"
-          echo "::error::Set them with 'gh secret set <NAME> --repo ${{ github.repository }}', or waive the store on purpose by adding '$key' to the STORE_PUBLISH_OPTIONAL repository variable."
-          fatal=1
-        }
-
-        check_store firefox "Firefox Add-ons (AMO)" \
-          "See PUBLISHING.md -> CI/CD Auto-Publish Setup." \
-          AMO_JWT_ISSUER "$HAS_AMO_JWT_ISSUER" \
-          AMO_JWT_SECRET "$HAS_AMO_JWT_SECRET"
-
-        check_store chrome "Chrome Web Store" \
-          "See PUBLISHING.md -> CI/CD Auto-Publish Setup." \
-          CHROME_EXTENSION_ID "$HAS_CHROME_EXTENSION_ID" \
-          CHROME_CLIENT_ID "$HAS_CHROME_CLIENT_ID" \
-          CHROME_CLIENT_SECRET "$HAS_CHROME_CLIENT_SECRET" \
-          CHROME_REFRESH_TOKEN "$HAS_CHROME_REFRESH_TOKEN"
-
-        # check_store edge "Microsoft Edge Add-ons" \
-          # "See PUBLISHING.md -> CI/CD Auto-Publish Setup." \
-          # EDGE_PRODUCT_ID "$HAS_EDGE_PRODUCT_ID" \
-          # EDGE_CLIENT_ID "$HAS_EDGE_CLIENT_ID" \
-          # EDGE_API_KEY "$HAS_EDGE_API_KEY"
-
-        # Safari has no publish API at all; it stays a manual Xcode step by
-        # design and is deliberately not gated here (see PUBLISHING.md).
-        echo "Safari: no store upload API exists — manual Xcode submission, not gated."
-
-        if [ "$fatal" -ne 0 ]; then
-          echo "::error::Release aborted: at least one store cannot receive a submission. A green release must mean every non-waived store accepted this build for review."
-          exit 1
-        fi
-
-        echo "All store credential checks passed."
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '22.x'
-        registry-url: "https://npm.pkg.github.com"
-        scope: "@companionintelligence"
-
-    - name: Enable Corepack (yarn 4)
-      run: corepack enable
-
-    - name: Install dependencies
-      run: yarn install --immutable
-      env:
-        NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Run linting
-      run: yarn lint
-
-    - name: Run type checking
-      run: yarn compile
-
-    - name: Create store packages
-      # WXT bakes WXT_* into the artifact at build time; an extension has no
-      # runtime environment. Unset secret => the builds carry no DSN and report
-      # nothing, which is a valid release, not a failure.
-      # See docs/operations/error-reporting.md.
-      env:
-        WXT_SENTRY_DSN: ${{ secrets.SENTRY_DSN_BROWSER_EXTENSION }}
-      run: yarn prepare:store
-
-    - name: Create Release
-      uses: actions/create-release@v1
-      id: create_release
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        tag_name: ${{ inputs.release_tag }}
-        release_name: Release ${{ inputs.release_tag }}
-        draft: false
-        prerelease: false
-        # Microsoft Edge is on hold: its section is left out of this body and its steps are commented out.
-        body: |
-          Release ${{ inputs.release_tag }}
-
-          ## Chrome Web Store
-          Use `ci-browser-extension-*-chrome.zip` for Chrome Web Store submission.
-
-          ## Firefox Add-ons
-          Use `ci-browser-extension-*-firefox.zip` and `ci-browser-extension-*-sources.zip` for Firefox Add-ons submission.
-
-          ## Safari (App Store)
-          `ci-browser-extension-*-safari.zip` (desktop) and `ci-browser-extension-*-safari-mobile.zip` (iOS) are
-          the raw web-extension bundles. Safari has no store-upload API — unzip one, run it through
-          `xcrun safari-web-extension-converter` to generate the Xcode wrapper, then archive/notarize/submit from
-          Xcode. See PUBLISHING.md for the full manual walkthrough.
-
-          ---
-          Chrome and Firefox auto-publish to their stores from this workflow when the relevant secrets are
-          configured (see PUBLISHING.md → "CI/CD Auto-Publish Setup"). If those secrets aren't set yet, the zips
-          above are still attached for manual upload.
-
-    - name: Resolve Chrome Release Asset Path
-      id: chrome_asset
-      run: printf 'asset=%s\n' .output/ci-browser-extension-*-chrome.zip >> "$GITHUB_OUTPUT"
-
-    - name: Upload Chrome Release Asset
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ${{ steps.chrome_asset.outputs.asset }}
-        asset_name: ci-browser-extension-${{ inputs.release_tag }}-chrome.zip
-        asset_content_type: application/zip
-
-    - name: Resolve Firefox Release Asset Path
-      id: firefox_asset
-      run: printf 'asset=%s\n' .output/ci-browser-extension-*-firefox.zip >> "$GITHUB_OUTPUT"
-
-    - name: Upload Firefox Release Asset
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ${{ steps.firefox_asset.outputs.asset }}
-        asset_name: ci-browser-extension-${{ inputs.release_tag }}-firefox.zip
-        asset_content_type: application/zip
-
-    - name: Resolve Firefox Sources Asset Path
-      id: sources_asset
-      run: printf 'asset=%s\n' .output/ci-browser-extension-*-sources.zip >> "$GITHUB_OUTPUT"
-
-    - name: Upload Firefox Sources
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ${{ steps.sources_asset.outputs.asset }}
-        asset_name: ci-browser-extension-${{ inputs.release_tag }}-sources.zip
-        asset_content_type: application/zip
-
-    - name: Resolve Safari Release Asset Path
-      id: safari_asset
-      run: printf 'asset=%s\n' .output/ci-browser-extension-*-safari.zip >> "$GITHUB_OUTPUT"
-
-    - name: Upload Safari Release Asset
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ${{ steps.safari_asset.outputs.asset }}
-        asset_name: ci-browser-extension-${{ inputs.release_tag }}-safari.zip
-        asset_content_type: application/zip
-
-    - name: Resolve Safari Mobile Release Asset Path
-      id: safari_mobile_asset
-      run: printf 'asset=%s\n' .output/ci-browser-extension-*-safari-mobile.zip >> "$GITHUB_OUTPUT"
-
-    - name: Upload Safari Mobile Release Asset
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ${{ steps.safari_mobile_asset.outputs.asset }}
-        asset_name: ci-browser-extension-${{ inputs.release_tag }}-safari-mobile.zip
-        asset_content_type: application/zip
-
-    # - name: Resolve Edge Release Asset Path
-      # id: edge_asset
-      # run: printf 'asset=%s\n' .output/ci-browser-extension-*-edge.zip >> "$GITHUB_OUTPUT"
-
-    # - name: Upload Edge Release Asset
-      # uses: actions/upload-release-asset@v1
-      # env:
-        # GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # with:
-        # upload_url: ${{ steps.create_release.outputs.upload_url }}
-        # asset_path: ${{ steps.edge_asset.outputs.asset }}
-        # asset_name: ci-browser-extension-${{ inputs.release_tag }}-edge.zip
-        # asset_content_type: application/zip
-
-    # ---------------------------------------------------------------------
-    # Store auto-publish. Each step is gated on a JOB-level readiness flag
-    # (see the `env:` block at the top of this job) — never on the step's own
-    # `env:`, which is not yet applied when `if:` is evaluated and made these
-    # gates permanently false. "Require store publishing credentials" above has
-    # already failed the run for any non-waived store with missing credentials,
-    # so a skip here can only mean a deliberate STORE_PUBLISH_OPTIONAL waiver.
-    # See PUBLISHING.md → "CI/CD Auto-Publish Setup" for how to obtain each
-    # store's secrets. Safari has no publish API and stays a manual, Xcode-based
-    # step (see the "Safari (App Store)" section of PUBLISHING.md).
-    # ---------------------------------------------------------------------
-
-    - name: Publish to Firefox Add-ons (AMO)
-      id: publish_firefox
-      if: env.FIREFOX_READY == 'true'
-      env:
-        AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-        AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-      run: |
-        set -euo pipefail
-        npx --yes web-ext@10 sign \
-          --source-dir .output/firefox-mv2 \
-          --artifacts-dir .output/amo-artifacts \
-          --api-key "$AMO_JWT_ISSUER" \
-          --api-secret "$AMO_JWT_SECRET" \
-          --channel listed
-
-    - name: Publish to Chrome Web Store
-      id: publish_chrome
-      if: env.CHROME_READY == 'true'
-      env:
-        CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
-        CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
-        CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
-        CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
-      run: |
-        set -euo pipefail
-        CHROME_ZIP=$(ls .output/ci-browser-extension-*-chrome.zip)
-        npx --yes chrome-webstore-upload-cli@4 upload \
-          --source "$CHROME_ZIP" \
-          --extension-id "$CHROME_EXTENSION_ID" \
-          --client-id "$CHROME_CLIENT_ID" \
-          --client-secret "$CHROME_CLIENT_SECRET" \
-          --refresh-token "$CHROME_REFRESH_TOKEN"
-        npx --yes chrome-webstore-upload-cli@4 publish \
-          --extension-id "$CHROME_EXTENSION_ID" \
-          --client-id "$CHROME_CLIENT_ID" \
-          --client-secret "$CHROME_CLIENT_SECRET" \
-          --refresh-token "$CHROME_REFRESH_TOKEN"
-
-    # v1.1 is the supported Microsoft Edge Add-ons Update API. It authenticates
-    # with the Partner Center API key and Client ID; the old v1 bearer-token
-    # flow was retired by Microsoft after 2024. The first listing still must be
-    # created/submitted in Partner Center before this update API can be used.
-    # - name: Publish to Microsoft Edge Add-ons
-      # id: publish_edge
-      # if: env.EDGE_READY == 'true'
-      # env:
-        # EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
-        # EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
-        # EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
-        # RELEASE_TAG: ${{ inputs.release_tag }}
-      # run: |
-        # set -euo pipefail
-        # EDGE_ZIP=$(ls .output/ci-browser-extension-*-edge.zip)
-        # API_ROOT="https://api.addons.microsoftedge.microsoft.com/v1/products/$EDGE_PRODUCT_ID"
-        # TMP_DIR=$(mktemp -d)
-        # trap 'rm -rf "$TMP_DIR"' EXIT
-        # EDGE_AUTH_HEADERS=(
-          # -H "Authorization: ApiKey $EDGE_API_KEY"
-          # -H "X-ClientID: $EDGE_CLIENT_ID"
-        # )
-
-        # operation_id_from_headers() {
-          # local location
-          # location=$(awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); print $2 }' "$1" | tail -n 1)
-          # local operation_id="${location##*/}"
-          # operation_id="${operation_id%%\?*}"
-          # if [[ -z "$operation_id" || ! "$operation_id" =~ ^[[:alnum:]_.~-]+$ ]]; then
-            # echo "Edge API did not return a usable operation ID." >&2
-            # return 1
-          # fi
-          # printf '%s' "$operation_id"
-        # }
-
-        # wait_for_operation() {
-          # local url="$1" label="$2" response="$3" http_code status attempt
-          # for attempt in $(seq 1 30); do
-            # http_code=$(curl --silent --show-error --output "$response" --write-out '%{http_code}' \
-              # "${EDGE_AUTH_HEADERS[@]}" "$url")
-            # if [[ "$http_code" != "200" ]]; then
-              # echo "Edge $label status check returned HTTP $http_code." >&2
-              # return 1
-            # fi
-            # status=$(jq -r '.status // empty' "$response")
-            # echo "Edge $label status attempt $attempt/30: $status"
-            # case "$status" in
-              # Succeeded) return 0 ;;
-              # Failed)
-                # jq -r '"Edge operation failed: " + (.errorCode // "unknown") + ": " + (.message // "no details")' "$response" >&2
-                # return 1
-                # ;;
-              # InProgress) sleep 10 ;;
-              # *) echo "Edge API returned an unexpected $label status." >&2; return 1 ;;
-            # esac
-          # done
-          # echo "Timed out waiting for the Edge $label operation." >&2
-          # return 1
-        # }
-
-        # UPLOAD_HEADERS="$TMP_DIR/upload.headers"
-        # UPLOAD_BODY="$TMP_DIR/upload.json"
-        # UPLOAD_HTTP_CODE=$(curl --silent --show-error --dump-header "$UPLOAD_HEADERS" \
-          # --output "$UPLOAD_BODY" --write-out '%{http_code}' --request POST \
-          # "${EDGE_AUTH_HEADERS[@]}" \
-          # -H "Content-Type: application/zip" \
-          # --data-binary "@$EDGE_ZIP" \
-          # "$API_ROOT/submissions/draft/package")
-        # if [[ "$UPLOAD_HTTP_CODE" != "202" ]]; then
-          # echo "Edge package upload returned HTTP $UPLOAD_HTTP_CODE." >&2
-          # jq -r '.message // .errorCode // empty' "$UPLOAD_BODY" >&2 || true
-          # exit 1
-        # fi
-        # UPLOAD_OPERATION_ID=$(operation_id_from_headers "$UPLOAD_HEADERS")
-        # wait_for_operation \
-          # "$API_ROOT/submissions/draft/package/operations/$UPLOAD_OPERATION_ID" \
-          # "package upload" "$TMP_DIR/upload-status.json"
-
-        # PUBLISH_NOTES=$(jq -nc --arg notes "Companion Intelligence ${RELEASE_TAG} submission." '{notes: $notes}')
-        # PUBLISH_HEADERS="$TMP_DIR/publish.headers"
-        # PUBLISH_BODY="$TMP_DIR/publish.json"
-        # PUBLISH_HTTP_CODE=$(curl --silent --show-error --dump-header "$PUBLISH_HEADERS" \
-          # --output "$PUBLISH_BODY" --write-out '%{http_code}' --request POST \
-          # "${EDGE_AUTH_HEADERS[@]}" \
-          # -H "Content-Type: application/json" \
-          # --data "$PUBLISH_NOTES" \
-          # "$API_ROOT/submissions")
-        # if [[ "$PUBLISH_HTTP_CODE" != "202" ]]; then
-          # echo "Edge submission request returned HTTP $PUBLISH_HTTP_CODE." >&2
-          # jq -r '.message // .errorCode // empty' "$PUBLISH_BODY" >&2 || true
-          # exit 1
-        # fi
-        # PUBLISH_OPERATION_ID=$(operation_id_from_headers "$PUBLISH_HEADERS")
-        # wait_for_operation \
-          # "$API_ROOT/submissions/operations/$PUBLISH_OPERATION_ID" \
-          # "submission" "$TMP_DIR/publish-status.json"
-        # echo "Edge accepted the submission for certification; store review and public availability may still be pending."
-
-    # Report actual submission-step results. Credentials being present does not
-    # prove that a store accepted the submission or made it public.
-    - name: Summarize store submissions
-      if: always()
-      shell: bash
-      env:
-        STORE_PUBLISH_OPTIONAL: ${{ vars.STORE_PUBLISH_OPTIONAL }}
-        FIREFOX_RESULT: ${{ steps.publish_firefox.conclusion }}
-        CHROME_RESULT: ${{ steps.publish_chrome.conclusion }}
-        # EDGE_RESULT: ${{ steps.publish_edge.conclusion }}
-      run: |
-        set -euo pipefail
-        waived=",$(printf '%s' "${STORE_PUBLISH_OPTIONAL:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]'),"
-
-        store_outcome() {
-          local key="$1" result="$2" ready="$3" present=false flag
-          shift 3
-          case "$result" in
-            success) echo 'submitted; store review/publication may be pending'; return ;;
-            failure) echo 'failed; see publish-step logs'; return ;;
-            cancelled) echo 'cancelled'; return ;;
-          esac
-          if [ "$ready" = 'true' ]; then
-            echo 'not submitted; an earlier release step failed'
-            return
-          fi
-          for flag in "$@"; do
-            if [ "$flag" = 'true' ]; then
-              present=true
-            fi
-          done
-          if [ "$present" = 'true' ]; then
-            echo 'blocked — partial credentials'
-          elif [[ "$waived" == *",$key,"* ]]; then
-            echo 'waived — manual upload required'
-          else
-            echo 'blocked — credentials missing'
-          fi
-        }
-
-        {
-          echo "## Store submissions"
-          echo ""
-          echo "| Store | Outcome |"
-          echo "|---|---|"
-          echo "| Firefox Add-ons (AMO) | $(store_outcome firefox "$FIREFOX_RESULT" "$FIREFOX_READY" "$HAS_AMO_JWT_ISSUER" "$HAS_AMO_JWT_SECRET") |"
-          echo "| Chrome Web Store | $(store_outcome chrome "$CHROME_RESULT" "$CHROME_READY" "$HAS_CHROME_CLIENT_ID" "$HAS_CHROME_CLIENT_SECRET" "$HAS_CHROME_REFRESH_TOKEN" "$HAS_CHROME_EXTENSION_ID") |"
-          # echo "| Microsoft Edge Add-ons | $(store_outcome edge "$EDGE_RESULT" "$EDGE_READY" "$HAS_EDGE_PRODUCT_ID" "$HAS_EDGE_CLIENT_ID" "$HAS_EDGE_API_KEY") |"
-          echo "| Safari (App Store) | manual — no publish API (see PUBLISHING.md) |"
-        } >> "$GITHUB_STEP_SUMMARY"
+  summary:
+    name: Summary
+    needs: [plan, build, github-release, chrome-web-store, firefox-add-ons]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Say what happened
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+          ERROR_REPORTING: ${{ needs.build.outputs.error_reporting }}
+          GITHUB_RELEASE: ${{ needs.plan.outputs.github_release }}
+          RELEASE_RESULT: ${{ needs.github-release.result }}
+          RELEASE_STATE: ${{ needs.github-release.outputs.state }}
+          RELEASE_URL: ${{ needs.github-release.outputs.url }}
+          CHROME_PLAN: ${{ needs.plan.outputs.chrome }}
+          CHROME_REASON: ${{ needs.chrome-web-store.outputs.reason }}
+          CHROME_RESULT: ${{ needs.chrome-web-store.result }}
+          CHROME_STATE: ${{ needs.chrome-web-store.outputs.state }}
+          FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
+          FIREFOX_REASON: ${{ needs.firefox-add-ons.outputs.reason }}
+          FIREFOX_RESULT: ${{ needs.firefox-add-ons.result }}
+          FIREFOX_STATE: ${{ needs.firefox-add-ons.outputs.state }}
+        run: node .github/scripts/release-summary.mjs

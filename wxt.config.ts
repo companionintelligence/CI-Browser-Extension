@@ -174,6 +174,8 @@ export default defineConfig({
   // would otherwise produce "cici-browser-extension-*.zip")
   zip: {
     name: "ci-browser-extension",
+    // Coverage reports are test output, so the source zip leaves them out.
+    excludeSources: ["coverage/**"],
   },
   modules: ["@wxt-dev/module-react"],
   // Don't auto-launch Chrome via web-ext — on Linux the CDP pipe often dies with

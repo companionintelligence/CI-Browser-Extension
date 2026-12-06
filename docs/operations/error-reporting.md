@@ -236,9 +236,11 @@ yarn build && grep -c sentry .output/chrome-mv3/background.js  # expect 0
 ## 8. Releasing with a DSN
 
 `release.yml` passes `WXT_SENTRY_DSN` from the `SENTRY_DSN_BROWSER_EXTENSION`
-repository secret into `yarn prepare:store`. **If the secret is unset the builds
-simply carry no DSN and report nothing** — the same as any local build. Nothing
-fails.
+repository secret into `yarn prepare:store` for tag builds only; a dry run from
+a branch carries none. **If the secret is unset the builds simply carry no DSN
+and report nothing** — the same as any local build. Nothing fails. The source
+archive sent for Firefox review includes the compiled-in DSN in
+`.env.production`, so that reviewers can rebuild the package exactly.
 
 The DSN is public by nature (it is in the shipped bundle); it authorises writing
 events to the project and nothing else. Treat it as compromised by default and

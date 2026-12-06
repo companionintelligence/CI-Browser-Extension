@@ -1,82 +1,238 @@
 name: Publish Existing Firefox Release
 
+# Sends the Firefox package of an existing GitHub release to Firefox Add-ons,
+# with a source archive completed so that review can rebuild it. The default,
+# "check", downloads, completes and rebuilds, sends nothing and keeps the
+# completed archive out of the run's artifact.
+run-name: >-
+  Firefox Add-ons ${{ inputs.release_tag }}:
+  ${{ inputs.firefox_add_ons == 'publish' && 'submit for review' || inputs.firefox_add_ons == 'upload' && 'upload only' || 'check only, nothing published' }}
+
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag whose Firefox package should be submitted (for example, v1.6.1)
+        description: 'Existing release tag whose Firefox package to use (for example v1.6.3)'
         required: true
         type: string
+      firefox_add_ons:
+        description: 'check: prepare only. upload: upload and validate. publish: submit for review with the sources'
+        required: false
+        type: choice
+        options: [check, upload, publish]
+        default: check
 
 concurrency:
   group: publish-firefox-${{ inputs.release_tag }}
   cancel-in-progress: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  publish:
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+      firefox: ${{ steps.plan.outputs.firefox }}
     steps:
-      - name: Check out release source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      - name: Plan the run
+        id: plan
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          FIREFOX_ACTION: ${{ inputs.firefox_add_ons }}
+          # Whether each store secret is set, never its value.
+          HAS_AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER != '' }}
+          HAS_AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET != '' }}
+        run: node .github/scripts/release-plan.mjs
 
-      - name: Download and validate the Firefox package
+  prepare:
+    name: Prepare the package and sources
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+      artifact: ${{ steps.version.outputs.artifact }}
+      error_reporting: ${{ steps.sources.outputs.error_reporting }}
+      sums_sha256: ${{ steps.collect.outputs.sums_sha256 }}
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@v4
+        with:
+          path: pipeline
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Check out the release source
+        uses: actions/checkout@v4
+        with:
+          path: src
+          ref: refs/tags/${{ needs.plan.outputs.release_tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@companionintelligence'
+      - name: Enable Corepack (yarn 4)
+        run: corepack enable
+      - name: Check the version
+        id: version
+        working-directory: src
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+        run: node ../pipeline/.github/scripts/release-version.mjs
+      - name: Download the release's Firefox package and sources
+        working-directory: src
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tag must use the vMAJOR.MINOR.PATCH form." >&2
-            exit 1
-          fi
-          package_version=$(node -p "require('./package.json').version")
-          if [[ "$RELEASE_TAG" != "v${package_version}" ]]; then
-            echo "Tag $RELEASE_TAG does not match package version $package_version." >&2
-            exit 1
-          fi
-
-          mkdir -p .output/firefox-mv2 .output/amo-artifacts
-          asset_name="ci-browser-extension-${RELEASE_TAG}-firefox.zip"
-          gh release download "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern "$asset_name" \
-            --dir .output
-          unzip -q ".output/$asset_name" -d .output/firefox-mv2
-          node -e '
-            const manifest = require("./.output/firefox-mv2/manifest.json");
-            const version = require("./package.json").version;
-            if (manifest.version !== version) {
-              throw new Error(`Package version ${manifest.version} does not match source version ${version}.`);
-            }
-            if (manifest.browser_specific_settings?.gecko?.id !== "@ci-browser-extension") {
-              throw new Error("Firefox package has an unexpected AMO extension ID.");
-            }
-            console.log(`Validated Firefox package ${manifest.version} (${manifest.browser_specific_settings.gecko.id}).`);
-          '
-
-      - name: Publish to Firefox Add-ons (AMO)
+          mkdir -p .output
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir .output \
+            --pattern "ci-browser-extension-${RELEASE_TAG}-firefox.zip" \
+            --pattern "ci-browser-extension-${RELEASE_TAG}-sources.zip"
+          for kind in firefox sources; do
+            mv ".output/ci-browser-extension-${RELEASE_TAG}-${kind}.zip" \
+              ".output/ci-browser-extension-${VERSION}-${kind}.zip"
+          done
+      - name: Install dependencies
+        working-directory: src
         env:
-          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$AMO_JWT_ISSUER" || -z "$AMO_JWT_SECRET" ]]; then
-            echo "AMO_JWT_ISSUER and AMO_JWT_SECRET must be configured." >&2
-            exit 1
-          fi
-          npx --yes web-ext@10 sign \
-            --source-dir .output/firefox-mv2 \
-            --artifacts-dir .output/amo-artifacts \
-            --api-key "$AMO_JWT_ISSUER" \
-            --api-secret "$AMO_JWT_SECRET" \
-            --channel listed
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: yarn install --immutable
+      - name: Complete the source archive for Firefox review
+        id: sources
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          node ../pipeline/.github/scripts/source-archive.mjs --project .
+          --sources ".output/ci-browser-extension-$VERSION-sources.zip"
+          --package ".output/ci-browser-extension-$VERSION-firefox.zip"
+          --out ".output/ci-browser-extension-$VERSION-amo-sources.zip"
+      - name: Check the packages
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node ../pipeline/.github/scripts/verify-packages.mjs --dir .output --version "$VERSION" --only firefox,sources,amo-sources
+      - name: Rebuild the Firefox package from the source archive
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          bash ../pipeline/.github/scripts/rebuild-from-sources.sh
+          ".output/ci-browser-extension-$VERSION-amo-sources.zip"
+          ".output/ci-browser-extension-$VERSION-firefox.zip"
+      - name: Collect the packages
+        id: collect
+        working-directory: src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          ERROR_REPORTING: ${{ steps.sources.outputs.error_reporting }}
+          # The review archive joins the artifact only when this run sends to
+          # Firefox Add-ons; "check" leaves it out.
+          FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
+        run: node ../pipeline/.github/scripts/artifacts.mjs collect --from .output --to ../dist --version "$VERSION" --only firefox,sources,amo-sources
+      - name: Keep the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.artifact }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          # Two days when the artifact holds the Firefox review archive.
+          retention-days: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && 2 || 14 }}
+
+  firefox:
+    name: Firefox Add-ons
+    needs: [plan, prepare]
+    if: needs.plan.outputs.firefox != 'skip'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.store.outputs.state }}
+      reason: ${{ steps.ready.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      # Read when this job starts, not copied from the plan, so adding a missing
+      # secret and using Re-run failed jobs reaches the store.
+      - name: Stop when the store is not fully configured
+        id: ready
+        env:
+          ACTION: ${{ needs.plan.outputs.firefox }}
+          # Whether each store secret is set, never its value.
+          HAS_AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER != '' }}
+          HAS_AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET != '' }}
+        run: node .github/scripts/release-plan.mjs ready firefox
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.artifact }}
+          path: dist
+      - name: Check the packages against the prepared checksums
+        env:
+          DIGEST: ${{ needs.prepare.outputs.sums_sha256 }}
+        run: node .github/scripts/artifacts.mjs verify --dir dist --digest "$DIGEST"
+      - name: Send the package to Firefox Add-ons
+        id: store
+        env:
+          ACTION: ${{ needs.plan.outputs.firefox }}
+          PACKAGE: dist/ci-browser-extension-${{ needs.prepare.outputs.version }}-firefox.zip
+          SOURCES: dist/ci-browser-extension-${{ needs.prepare.outputs.version }}-amo-sources.zip
+          AMO_JWT_ISSUER: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && secrets.AMO_JWT_ISSUER || '' }}
+          AMO_JWT_SECRET: ${{ (needs.plan.outputs.firefox == 'upload' || needs.plan.outputs.firefox == 'publish') && secrets.AMO_JWT_SECRET || '' }}
+        run: node .github/scripts/firefox-add-ons.mjs "$ACTION" "$PACKAGE" "$SOURCES"
+
+  summary:
+    name: Summary
+    needs: [plan, prepare, firefox]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - name: Say what happened
+        env:
+          STORES: firefox
+          RELEASE_ROWS: 'false'
+          PLAN_RESULT: ${{ needs.plan.result }}
+          BUILD_RESULT: ${{ needs.prepare.result }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          ARTIFACT: ${{ needs.prepare.outputs.artifact }}
+          ERROR_REPORTING: ${{ needs.prepare.outputs.error_reporting }}
+          FIREFOX_PLAN: ${{ needs.plan.outputs.firefox }}
+          FIREFOX_REASON: ${{ needs.firefox.outputs.reason }}
+          FIREFOX_RESULT: ${{ needs.firefox.result }}
+          FIREFOX_STATE: ${{ needs.firefox.outputs.state }}
+        run: node .github/scripts/release-summary.mjs

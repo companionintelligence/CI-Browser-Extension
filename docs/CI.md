@@ -57,21 +57,27 @@ adding or rotating a store secret; it never uploads or submits anything.
 gh workflow run verify-store-credentials.yml --repo companionintelligence/CI-Browser-Extension --ref master
 ```
 
-**Release** — `release.yml`. Publishes an existing `v*` tag to the stores. Push
-the tag first, then dispatch the workflow with that tag. The dispatch is the
-step that publishes; pushing the tag alone does not.
+**Release** — `release.yml`. Packages every browser. With no inputs it is a dry
+run of the selected branch; with `release_tag` it packages that tag. The GitHub
+release and each store are separate inputs that default to off, so nothing is
+published unless one is set. See [PUBLISHING.md](../PUBLISHING.md#automation).
 
 ```bash
+# Build and check only
 gh workflow run release.yml --repo companionintelligence/CI-Browser-Extension --ref master -f release_tag=vX.Y.Z
+
+# Create the GitHub release and submit to both stores
+gh workflow run release.yml --repo companionintelligence/CI-Browser-Extension --ref master \
+  -f release_tag=vX.Y.Z -f github_release=true -f chrome_web_store=publish -f firefox_add_ons=publish
 ```
 
-**Publish Existing Firefox Release** — `publish-firefox-existing.yml`. Submits
-the Firefox package already attached to an existing `v*` release to Firefox
-Add-ons (AMO), for when the Firefox submission of a release needs to be redone.
-It does not rebuild from source.
+**Publish Existing Firefox Release** — `publish-firefox-existing.yml`. Takes the
+Firefox package and sources of an existing release, completes the sources and
+checks that they rebuild the package. By default it stops there; set
+`firefox_add_ons` to `upload` or `publish` to send them to Firefox Add-ons.
 
 ```bash
-gh workflow run publish-firefox-existing.yml --repo companionintelligence/CI-Browser-Extension --ref master -f release_tag=vX.Y.Z
+gh workflow run publish-firefox-existing.yml --repo companionintelligence/CI-Browser-Extension --ref master -f release_tag=vX.Y.Z -f firefox_add_ons=publish
 ```
 
 **Build and Test (Deno)** — `build-and-test-deno.yml`. The parallel Deno
