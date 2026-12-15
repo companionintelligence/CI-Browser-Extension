@@ -390,20 +390,28 @@ async function resolveServerToken(serverURL?: string): Promise<string | null> {
 async function postBrowserCaptures(
   activities: BrowserActivity[],
   opts?: { observedAt?: string },
-): Promise<void> {
+): Promise<{ acceptedIndices: number[]; rejectedIndices: number[] }> {
   if (activities.length === 0) {
-    return;
+    return { acceptedIndices: [], rejectedIndices: [] };
   }
 
   const { serverURL } = store.getState().ciState;
   if (!serverURL) {
-    return;
+    throw new Error("No Memory server configured for capture upload");
   }
 
   const allowed = applyIgnoreList(activities);
   if (allowed.length === 0) {
-    return;
+    return {
+      acceptedIndices: activities.map((_, index) => index),
+      rejectedIndices: [],
+    };
   }
+
+  const allowedSet = new Set(allowed);
+  const originalIndices = activities.flatMap((activity, index) =>
+    allowedSet.has(activity) ? [index] : [],
+  );
 
   const token = await resolveServerToken(serverURL);
   if (!token) {
@@ -418,7 +426,24 @@ async function postBrowserCaptures(
     : allowed;
 
   try {
-    await sendBrowserCaptures(serverURL, token, batch);
+    const result = await sendBrowserCaptures(serverURL, token, batch);
+    const rejectedIndices = result.rejectedIndices.map(
+      (index) => originalIndices[index],
+    );
+    const rejectedSet = new Set(rejectedIndices);
+
+    if (rejectedIndices.length > 0) {
+      console.warn(
+        `Memory rejected ${rejectedIndices.length} of ${activities.length} browser capture(s); rejected captures remain pending.`,
+      );
+    }
+
+    return {
+      acceptedIndices: activities.flatMap((_, index) =>
+        rejectedSet.has(index) ? [] : [index],
+      ),
+      rejectedIndices,
+    };
   } catch (error) {
     // A revoked capture key: stop using it. The caller queues the batch.
     if (error instanceof Error && /HTTP 401\b/.test(error.message)) {
@@ -453,23 +478,18 @@ function applyIgnoreList(activities: BrowserActivity[]): BrowserActivity[] {
  * path goes through here rather than calling postBrowserCaptures directly.
  */
 async function postLiveCapture(activities: BrowserActivity[]): Promise<void> {
-  // postBrowserCaptures silently no-ops without a serverURL, which turned
-  // "signed in but Memory not chosen yet" into permanent data loss — every
-  // visit between sign-in and picking a Memory vanished. Queue those instead;
-  // the retry drain delivers them once a server is configured. The ignore
-  // list still applies at delivery time (postBrowserCaptures enforces it).
+  // Persist before the network request: an MV3 worker can stop without running
+  // the catch block that used to enqueue failed one-shot captures.
+  await enqueueCaptures(activities);
   if (!store.getState().ciState.serverURL) {
-    await enqueueCaptures(activities);
-
     return;
   }
 
-  try {
-    await postBrowserCaptures(activities);
+  const result = await drainCaptureQueue((queued) =>
+    postBrowserCaptures(queued),
+  );
+  if (result.sent > 0) {
     requestIngestFinish();
-  } catch (error) {
-    await enqueueCaptures(activities);
-    throw error;
   }
 }
 
@@ -1688,12 +1708,15 @@ async function syncHistory(options: { timeRange?: number } = {}) {
         }
 
         try {
-          await postBrowserCaptures(browserActivities, {
+          const receipt = await postBrowserCaptures(browserActivities, {
             observedAt: syncObservedAt,
           });
-          uploaded = uploaded + browserActivities.length;
+          uploaded += receipt.acceptedIndices.length;
 
-          await addSyncedItems(SYNCED_HISTORY_KEY, syncedIds);
+          await addSyncedItems(
+            SYNCED_HISTORY_KEY,
+            receipt.acceptedIndices.map((index) => syncedIds[index]),
+          );
         } catch (error: any) {
           console.error("Error uploading history entry:", error);
           console.error("Failed activities:", browserActivities);
@@ -1974,9 +1997,14 @@ async function syncDownloadsToServer() {
       }
 
       try {
-        await postBrowserCaptures(events, { observedAt: syncObservedAt });
+        const receipt = await postBrowserCaptures(events, {
+          observedAt: syncObservedAt,
+        });
         // Mark synced only after the batch lands, so a failure retries next run
-        await addSyncedItems(SYNCED_DOWNLOADS_KEY, syncedDownloadIds);
+        await addSyncedItems(
+          SYNCED_DOWNLOADS_KEY,
+          receipt.acceptedIndices.map((index) => syncedDownloadIds[index]),
+        );
       } catch (uploadError: unknown) {
         console.error("Error uploading download batch:", uploadError);
       }
@@ -2262,7 +2290,7 @@ async function syncBookmarksToServer() {
       }
 
       try {
-        await postBrowserCaptures(
+        const receipt = await postBrowserCaptures(
           batch.map((entry) => entry.event),
           { observedAt: syncObservedAt },
         );
@@ -2270,7 +2298,7 @@ async function syncBookmarksToServer() {
         // Mark synced only after the batch lands, so a failure retries next run
         await addSyncedItems(
           SYNCED_BOOKMARKS_KEY,
-          batch.map((entry) => entry.bookmarkId),
+          receipt.acceptedIndices.map((index) => batch[index].bookmarkId),
         );
       } catch (batchError: any) {
         console.error("Error uploading bookmark batch:", batchError);

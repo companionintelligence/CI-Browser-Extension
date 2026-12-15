@@ -45,6 +45,8 @@ export const MAX_CAPTURE_ATTEMPTS = 5;
 const NOT_A_REJECTION = new Set([401, 403, 408, 429]);
 
 export interface QueuedCapture {
+  /** Stable identity so an acknowledged drain removes only its own snapshot. */
+  id?: string;
   activity: BrowserActivity;
   /** Server rejections so far; entries start at 0. */
   attempts: number;
@@ -140,6 +142,23 @@ async function writeQueue(entries: QueuedCapture[]): Promise<void> {
   await browser.storage.local.set({ [CAPTURE_QUEUE_KEY]: bounded.entries });
 }
 
+// Browser storage has no compare-and-swap. Serialize each read/modify/write so
+// a capture arriving during a drain cannot be overwritten by its completion.
+let mutationTail: Promise<void> = Promise.resolve();
+function mutateQueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = mutationTail.then(operation, operation);
+  mutationTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  return result;
+}
+
+function captureId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 /** Queue captures whose upload failed, for the next drain to retry. */
 export async function enqueueCaptures(
   activities: BrowserActivity[],
@@ -149,12 +168,19 @@ export async function enqueueCaptures(
     return;
   }
 
-  const existing = await getQueuedCaptures();
-  const queuedAt = Date.now();
-  await writeQueue([
-    ...existing,
-    ...activities.map((activity) => ({ activity, attempts, queuedAt })),
-  ]);
+  await mutateQueue(async () => {
+    const existing = await getQueuedCaptures();
+    const queuedAt = Date.now();
+    await writeQueue([
+      ...existing,
+      ...activities.map((activity) => ({
+        id: captureId(),
+        activity,
+        attempts,
+        queuedAt,
+      })),
+    ]);
+  });
 }
 
 /**
@@ -176,46 +202,147 @@ function isRecordRejection(error: unknown): boolean {
 }
 
 /**
- * Re-send everything queued through `send`, which throws on failure exactly
- * like postBrowserCaptures. A batch the server rejects is re-queued with its
- * attempt count incremented until MAX_CAPTURE_ATTEMPTS, then dropped. Any other
- * failure re-queues the batch unchanged, to be retried until the age limit.
- *
- * The queue is cleared before sending and failures are appended back onto
- * whatever is there afterwards, so a capture that fails *during* the drain is
- * still queued exactly once rather than being overwritten by this write.
+ * Re-send a snapshot. Entries stay on disk until the server acknowledges them;
+ * worker termination mid-request therefore leaves them available on restart.
+ * A receipt can acknowledge only part of a batch. Server-rejected entries count
+ * toward MAX_CAPTURE_ATTEMPTS; outages leave that count untouched.
  */
 export async function drainCaptureQueue(
-  send: (activities: BrowserActivity[]) => Promise<void>,
+  send: (
+    activities: BrowserActivity[],
+  ) => Promise<void | { acceptedIndices: number[]; rejectedIndices: number[] }>,
 ): Promise<DrainResult> {
-  const queued = await getQueuedCaptures();
+  // A live capture arriving during another send still needs its own drain,
+  // including when auto-sync is disabled.
+  while (drainInFlight) {
+    await drainInFlight;
+  }
+
+  const inFlight = drainCaptureQueueOnce(send);
+  drainInFlight = inFlight;
+  try {
+    return await inFlight;
+  } finally {
+    if (drainInFlight === inFlight) {
+      drainInFlight = null;
+    }
+  }
+}
+
+let drainInFlight: Promise<DrainResult> | null = null;
+
+async function drainCaptureQueueOnce(
+  send: (
+    activities: BrowserActivity[],
+  ) => Promise<void | { acceptedIndices: number[]; rejectedIndices: number[] }>,
+): Promise<DrainResult> {
+  const queued = await mutateQueue(async () => {
+    const entries = await getQueuedCaptures();
+    if (entries.length === 0) {
+      return entries;
+    }
+
+    // Migrate entries saved before queue IDs existed before the network call.
+    const identified = entries.map((entry) => ({
+      ...entry,
+      id: entry.id ?? captureId(),
+    }));
+    await writeQueue(identified);
+
+    return identified;
+  });
   if (queued.length === 0) {
     return { sent: 0, requeued: 0, dropped: 0 };
   }
 
-  await writeQueue([]);
-
+  const positions = new Map(queued.map((entry, index) => [entry.id, index]));
   try {
-    await send(queued.map((entry) => entry.activity));
+    const receipt = await send(queued.map((entry) => entry.activity));
+    const acknowledged =
+      receipt && typeof receipt === "object" ? receipt : null;
+    const accepted = new Set<number>(
+      acknowledged?.acceptedIndices ?? queued.map((_, index) => index),
+    );
+    const rejected = new Set<number>(acknowledged?.rejectedIndices ?? []);
+    if (
+      [...accepted, ...rejected].some(
+        (index) =>
+          !Number.isSafeInteger(index) || index < 0 || index >= queued.length,
+      ) ||
+      [...accepted].some((index) => rejected.has(index)) ||
+      accepted.size + rejected.size !== queued.length
+    ) {
+      throw new Error("Capture upload returned an invalid acknowledgment");
+    }
 
-    return { sent: queued.length, requeued: 0, dropped: 0 };
+    const result = await mutateQueue(async () => {
+      let dropped = 0;
+      const current = await getQueuedCaptures();
+      const remaining = current.flatMap((entry) => {
+        const index = positions.get(entry.id);
+        if (index === undefined) {
+          return [entry];
+        }
+
+        if (accepted.has(index)) {
+          return [];
+        }
+
+        const attempted = { ...entry, attempts: entry.attempts + 1 };
+        if (attempted.attempts >= MAX_CAPTURE_ATTEMPTS) {
+          dropped++;
+
+          return [];
+        }
+
+        return [attempted];
+      });
+      await writeQueue(remaining);
+
+      return {
+        sent: accepted.size,
+        requeued: rejected.size - dropped,
+        dropped,
+      };
+    });
+
+    if (result.dropped > 0) {
+      console.warn(
+        `Capture retry drain discarded ${result.dropped} server-rejected capture(s) after ${MAX_CAPTURE_ATTEMPTS} attempts.`,
+      );
+    }
+
+    return result;
   } catch (error) {
-    const rejected = isRecordRejection(error);
-    const retryable = queued
-      .map((entry) =>
-        rejected ? { ...entry, attempts: entry.attempts + 1 } : entry,
-      )
-      .filter((entry) => entry.attempts < MAX_CAPTURE_ATTEMPTS);
-    const dropped = queued.length - retryable.length;
+    const countRejection = isRecordRejection(error);
+    const result = await mutateQueue(async () => {
+      let dropped = 0;
+      const current = await getQueuedCaptures();
+      const remaining = current.flatMap((entry) => {
+        if (!positions.has(entry.id)) {
+          return [entry];
+        }
 
+        const attempted = countRejection
+          ? { ...entry, attempts: entry.attempts + 1 }
+          : entry;
+        if (attempted.attempts >= MAX_CAPTURE_ATTEMPTS) {
+          dropped++;
+
+          return [];
+        }
+
+        return [attempted];
+      });
+      await writeQueue(remaining);
+
+      return { sent: 0, requeued: queued.length - dropped, dropped };
+    });
     console.warn(
-      `Capture retry drain failed; ${retryable.length} re-queued, ${dropped} dropped:`,
+      `Capture retry drain failed; ${result.requeued} queued, ${result.dropped} dropped:`,
       error,
     );
 
-    const arrivedDuringDrain = await getQueuedCaptures();
-    await writeQueue([...arrivedDuringDrain, ...retryable]);
-
-    return { sent: 0, requeued: retryable.length, dropped };
+    return result;
   }
 }
