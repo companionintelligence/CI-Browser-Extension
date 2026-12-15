@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sign-in errors** show a plain-language line. The raw message is behind
   "Show details".
 
+### Fixed
+- **Memory bulk receipts.** A successful HTTP response can still reject individual
+  captures. History, bookmarks and downloads now mark only acknowledged records
+  as synced, while rejected live captures stay queued for retry.
+- **Live capture durability.** Captures are stored before upload and removed only
+  after acknowledgment, so a background worker stop during the request does not
+  erase its pending batch.
+
 ## [1.6.3] — 2026-11-22
 
 ### Changed
