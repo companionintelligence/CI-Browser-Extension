@@ -579,7 +579,13 @@ describe("sendBrowserCaptures", () => {
     );
 
     // One batch per destination, both counted.
-    expect(result).toEqual({ ingested: 2, duplicate: 0, rejected: [] });
+    expect(result).toEqual({
+      ingested: 2,
+      duplicate: 0,
+      rejected: [],
+      acceptedIndices: [0, 1, 2, 3, 4],
+      rejectedIndices: [],
+    });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     const byUrl = new Map<string, Record<string, unknown>>(
@@ -621,7 +627,13 @@ describe("sendBrowserCaptures", () => {
 
     expect(
       await sendBrowserCaptures("https://hub.ci.computer", "t", []),
-    ).toEqual({ ingested: 0, duplicate: 0, rejected: [] });
+    ).toEqual({
+      ingested: 0,
+      duplicate: 0,
+      rejected: [],
+      acceptedIndices: [],
+      rejectedIndices: [],
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -635,6 +647,55 @@ describe("sendBrowserCaptures", () => {
     await expect(
       sendBrowserCaptures("https://hub.ci.computer", "t", [activity()]),
     ).rejects.toThrow(/HTTP 401/);
+  });
+
+  it("maps per-endpoint rejections back to their original capture positions", async () => {
+    (global as { fetch?: unknown }).fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 201,
+      json: async () =>
+        url.endsWith("/browser-activity")
+          ? {
+              ingested: 1,
+              duplicate: 0,
+              rejected: [{ index: 1, reason: "bad download" }],
+            }
+          : {
+              ingested: 2,
+              duplicate: 0,
+              rejected: [{ index: 2, reason: "bad highlight" }],
+            },
+    }));
+
+    const receipt = await sendBrowserCaptures("https://hub.ci.computer", "t", [
+      activity(),
+      activity({ action_type: "download", properties: { download_id: "d1" } }),
+      activity({
+        action_type: "scrape",
+        properties: {
+          source_id: "s1",
+          personal_data_type: "entertainment_preferences",
+          data: { title: "Some Show" },
+        },
+      }),
+      activity({ action_type: "bookmark", properties: { bookmark_id: "b1" } }),
+      activity({ action_type: "highlight", properties: { text: "selected" } }),
+    ]);
+
+    expect(receipt.acceptedIndices).toEqual([0, 2, 3]);
+    expect(receipt.rejectedIndices).toEqual([1, 4]);
+  });
+
+  it("does not acknowledge an invalid ingest receipt", async () => {
+    (global as { fetch?: unknown }).fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({ ingested: 1, duplicate: 0 }),
+    });
+
+    await expect(
+      sendBrowserCaptures("https://hub.ci.computer", "t", [activity()]),
+    ).rejects.toThrow(/invalid ingest receipt/);
   });
 });
 

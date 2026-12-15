@@ -85,6 +85,12 @@ export interface IngestResult {
   rejected: { index: number; reason: string }[];
 }
 
+/** Input positions acknowledged by the typed bulk endpoints. */
+export interface CaptureSendResult extends IngestResult {
+  acceptedIndices: number[];
+  rejectedIndices: number[];
+}
+
 /**
  * `source_system` for captures that exist ONLY because of this extension —
  * highlights and scrapes. Nothing else produces them, so they stay under the
@@ -785,14 +791,26 @@ async function postRecords(
     throw new Error(`CI-Server ${url} failed: HTTP ${res.status}`);
   }
 
-  return (await res.json()) as IngestResult;
+  const result: unknown = await res.json();
+  if (
+    !result ||
+    typeof result !== "object" ||
+    typeof (result as IngestResult).ingested !== "number" ||
+    typeof (result as IngestResult).duplicate !== "number" ||
+    !Array.isArray((result as IngestResult).rejected)
+  ) {
+    throw new Error(`CI-Server ${url} returned an invalid ingest receipt`);
+  }
+
+  return result as IngestResult;
 }
 
 /**
  * POST a batch of browser captures to their typed destinations: bookmarks and
  * highlights to `/api/v1/contents`, everything else to
- * `/api/v1/browser-activity`. Returns the combined
- * `{ ingested, duplicate, rejected }`. Throws on a non-2xx so the caller keeps
+ * `/api/v1/browser-activity`. Returns the combined receipt and input positions
+ * accepted (including duplicates) or rejected by either destination. Throws on
+ * a non-2xx or malformed receipt so the caller keeps
  * its retry/logging. An empty batch is a no-op.
  *
  * Records with no usable identity are skipped rather than sent (no URL, or for a
@@ -805,18 +823,21 @@ export async function sendBrowserCaptures(
   serverURL: string,
   accessToken: string,
   activities: BrowserActivity[],
-): Promise<IngestResult> {
+): Promise<CaptureSendResult> {
   if (activities.length === 0) {
-    return EMPTY_RESULT;
+    return { ...EMPTY_RESULT, acceptedIndices: [], rejectedIndices: [] };
   }
 
   const activityRecords: BrowserActivityRecord[] = [];
   const contentRecords: ContentRecord[] = [];
-  for (const a of activities) {
+  const activityPositions: number[] = [];
+  const contentPositions: number[] = [];
+  for (const [index, a] of activities.entries()) {
     if (isContentCapture(a)) {
       const content = contentRecordFor(a);
       if (content) {
         contentRecords.push(content);
+        contentPositions.push(index);
       }
 
       continue;
@@ -825,6 +846,7 @@ export async function sendBrowserCaptures(
     const record = toBrowserActivityRecord(a);
     if (record) {
       activityRecords.push(record);
+      activityPositions.push(index);
     }
   }
 
@@ -833,10 +855,33 @@ export async function sendBrowserCaptures(
     postRecords(contentsUrl(serverURL), accessToken, contentRecords),
   ]);
 
+  const rejectedPositions = new Set<number>();
+  for (const [result, positions] of [
+    [activityResult, activityPositions],
+    [contentResult, contentPositions],
+  ] as const) {
+    for (const rejection of result.rejected) {
+      if (
+        !rejection ||
+        !Number.isSafeInteger(rejection.index) ||
+        rejection.index < 0 ||
+        rejection.index >= positions.length
+      ) {
+        throw new Error("CI-Server returned an invalid rejected record index");
+      }
+
+      rejectedPositions.add(positions[rejection.index]);
+    }
+  }
+
   return {
     ingested: activityResult.ingested + contentResult.ingested,
     duplicate: activityResult.duplicate + contentResult.duplicate,
     rejected: [...activityResult.rejected, ...contentResult.rejected],
+    acceptedIndices: activities.flatMap((_, index) =>
+      rejectedPositions.has(index) ? [] : [index],
+    ),
+    rejectedIndices: [...rejectedPositions].sort((a, b) => a - b),
   };
 }
 

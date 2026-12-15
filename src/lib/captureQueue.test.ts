@@ -211,6 +211,82 @@ describe("captureQueue", () => {
     expect(urls).toContain("https://new.test");
     expect(urls).toContain("https://old.test");
   });
+
+  it("keeps the in-flight batch persisted until its receipt arrives", async () => {
+    await enqueueCaptures([activity("https://old.test")]);
+    let resolveSend!: () => void;
+    let didStart!: () => void;
+    const started = new Promise<void>((resolve) => {
+      didStart = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      resolveSend = resolve;
+    });
+
+    const draining = drainCaptureQueue(async () => {
+      didStart();
+      await pending;
+    });
+    await started;
+    expect(
+      (await getQueuedCaptures()).map((entry) => entry.activity.url),
+    ).toEqual(["https://old.test"]);
+
+    await enqueueCaptures([activity("https://new.test")]);
+    resolveSend();
+    expect(await draining).toEqual({ sent: 1, requeued: 0, dropped: 0 });
+    expect(
+      (await getQueuedCaptures()).map((entry) => entry.activity.url),
+    ).toEqual(["https://new.test"]);
+  });
+
+  it("removes only acknowledged captures from a partial receipt", async () => {
+    await enqueueCaptures([
+      activity("https://accepted.test"),
+      activity("https://rejected.test"),
+    ]);
+
+    expect(
+      await drainCaptureQueue(async () => ({
+        acceptedIndices: [0],
+        rejectedIndices: [1],
+      })),
+    ).toEqual({ sent: 1, requeued: 1, dropped: 0 });
+    const queued = await getQueuedCaptures();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].activity.url).toBe("https://rejected.test");
+    expect(queued[0].attempts).toBe(1);
+  });
+
+  it("sends a new live capture after an in-flight drain completes", async () => {
+    await enqueueCaptures([activity("https://first.test")]);
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const sent: string[][] = [];
+    const send = async (batch: BrowserActivity[]) => {
+      sent.push(batch.map((entry) => entry.url));
+      if (sent.length === 1) {
+        firstStarted();
+        await held;
+      }
+    };
+
+    const first = drainCaptureQueue(send);
+    await started;
+    await enqueueCaptures([activity("https://second.test")]);
+    const second = drainCaptureQueue(send);
+    releaseFirst();
+    await Promise.all([first, second]);
+
+    expect(sent).toEqual([["https://first.test"], ["https://second.test"]]);
+    expect(await getQueuedCaptures()).toEqual([]);
+  });
 });
 
 describe("boundQueue", () => {
