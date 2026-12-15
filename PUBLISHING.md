@@ -50,10 +50,14 @@
 
 ### Updates
 
-1. Upload new ZIP file
-2. Update version number in manifest
-3. Add changelog in "What's new" section
-4. Submit for review
+1. Confirm the dashboard item ID matches the existing public listing. A
+   similarly named rejected draft with a different ID is a different item and
+   will not update existing users.
+2. Upload the new ZIP file with its incremented manifest version.
+3. Use the concise description and version notes in
+   [`store-assets/STORE-LISTING.md`](store-assets/STORE-LISTING.md); keep data-use
+   disclosures aligned with the package and privacy policy.
+4. Submit for review.
 
 ## Firefox Add-ons (AMO)
 
