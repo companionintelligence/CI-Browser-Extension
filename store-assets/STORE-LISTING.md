@@ -21,7 +21,7 @@
 | **Name** | Companion Intelligence |
 | **Category** | Productivity |
 | **Developer / company** | Lifescope Inc. |
-| **Privacy policy URL** | https://ci.computer/privacy-policy (publish `PRIVACY.md` here before submitting) |
+| **Privacy policy URL** | https://github.com/companionintelligence/CI-Browser-Extension/blob/master/PRIVACY.md |
 | **Support email** | support@ci.computer _(confirm a monitored inbox)_ |
 | **Homepage** | https://ci.computer |
 | **Version** | 1.6.4 |
@@ -35,24 +35,16 @@
 ### Full description (Chrome ≤16k, AMO similar)
 
 ```
-The services holding your history do not keep it. Pocket shut down in 2025 and
-everything saved there went with it unless you exported in time. Streaming
-services show a rolling window of what you watched and quietly drop the rest.
-Reading lists, watch lists and order histories get trimmed on someone else's
-schedule, and nobody asks you first.
-
-Companion Intelligence is a backup for the parts of your life that live in
-other people's accounts. It copies what you browse, save and download into a
-Companion Memory server that you run — where nothing expires because a company
-changed a retention policy. Your server indexes every batch for search, so the
-archive stays answerable by you and by your own assistant, not just stored.
+Companion Intelligence saves the browsing activity you choose to a Companion
+Memory server you control. It can backfill visits from your browser, keep new
+visits in sync, and save bookmarks, downloads and selected highlights when you
+enable those features. Your server controls retention and search.
 
 WHAT YOU GET BACK
-• "What was that article I read in the spring?" — every page you visited, with
-  its title and visit time, plus articles from CNN, WSJ and Slashdot.
-• "Have I already watched this?" — viewing history and watch lists from six
-  streaming services, filed as titles with dates instead of anonymous visits.
-• "Where did we stay in Lisbon?" — Airbnb trips and wish lists.
+• "What was that article I read?" — visits keep their titles and visit times.
+• "Have I already watched this?" — supported site profiles can save viewing
+  history and watch lists.
+• "Where did we stay?" — a travel profile can save trips and wish lists.
 • "Find that paragraph I saved" — select text, right-click, and it lands as a
   searchable annotation attached to the page it came from.
 • A back catalogue on day one — one click imports the last 24 hours, 7, 30 or
@@ -70,29 +62,17 @@ WHAT IT BACKS UP
 • Highlights — select text, right-click, "Save highlight to Companion
   Intelligence". Selecting text alone captures nothing; only the menu item
   saves it. Long selections are truncated at 10,000 characters, not rejected.
-• Site profiles — structured records from 13 sites, every one listed below.
+• Site profiles — structured records from 13 supported sites. Streaming
+  profiles read viewing history, watch lists, recommendations and profile
+  names. News profiles read visible article titles, summaries, authors and
+  dates; one also reads published market quotes. Developer and Q&A profiles
+  read repositories, issues, questions, answers and follows. A travel profile
+  reads trips, wish lists and hosting activity, including earnings. The
+  financial-account profile is described below.
 
-THE 13 SITES, AND WHAT EACH ONE READS
-• Netflix, Hulu, Disney+, Max, Paramount+ and Prime Video (which also runs on
-  amazon.com/gp/video) — viewing history, watch lists, continue-watching,
-  recommendations, and profile names.
-• CNN and WSJ — headlines, summaries, authors, sections and publish dates from
-  the pages you open. The WSJ profile also reads the market quotes shown on
-  those pages (ticker symbol, price, change).
-• GitHub — repositories, issues, pull requests, commits and activity.
-• Quora — questions, answers and the people you follow.
-• Airbnb — trips (property, location, dates, guests, total price), wish lists,
-  and, if you host, your listings and their earnings.
-• Slashdot — story titles, summaries and comment counts.
-• Robinhood — portfolio holdings, order history and watch list. Off by
-  default; see the next section.
-
-How narrowly a profile runs depends on the site, so here it is exactly. The
-streaming, travel and brokerage profiles run only on specific pages —
-Netflix's viewing-activity, my-list and account pages, Airbnb's trips, wish
-list and hosting pages, Robinhood's portfolio, orders and account pages — and
-being anywhere else on those sites captures nothing. The CNN, WSJ, GitHub,
-Quora and Slashdot profiles are scoped to the whole site.
+Streaming, travel and financial-account profiles run only on the relevant
+history, list, trip, hosting, portfolio or order pages. News, developer and
+Q&A profiles run on their supported sites. A profile reads only pages you open.
 
 FINANCIAL DATA — READ THIS FIRST
 • The Robinhood profile captures portfolio holdings (symbol, company, shares,
@@ -108,18 +88,16 @@ FINANCIAL DATA — READ THIS FIRST
   is published market data on a news page, not an account of yours.
 
 WHERE YOUR DATA GOES
-• To a Companion Memory server you run and control. There is no Lifescope
-  content backend, no analytics, no advertising and no third-party endpoint —
-  the only hosts this extension may contact are your Portal and your server.
-• Sign-in is the one exception, and it deserves naming: you authenticate
-  through a Companion Portal, which defaults to hub.ci.computer, operated by
-  Lifescope, using the OpenID Connect scopes openid, profile, email and
-  offline_access. That Portal receives your account identity and email address
-  at each sign-in and each silent renewal. Your pages, bookmarks, downloads,
-  highlights and site-profile data never pass through it. You can point the
-  extension at a different Portal, including one you host.
-• Your server governs retention and deletion. Nothing is uploaded while you are
-  signed out or before a server is configured.
+• Captured browsing data goes to the Companion Memory server you choose or run.
+• Sign-in goes through a Companion Portal, which defaults to hub.ci.computer.
+  That Portal receives your account identity and email address at sign-in and
+  renewal. Captured browsing data does not pass through it.
+• If Send error reports is on, the extension sends its own error message,
+  extension-code stack trace, version and internal task label to Lifescope's
+  error-tracking service. Page addresses, captured content and tokens are
+  removed. This switch is on by default and can be turned off in the popup.
+• Your server governs retention and deletion. No browsing captures upload while
+  you are signed out or before a server is configured.
 • Re-syncing does not duplicate your archive. Every record carries a stable
   source system and per-record source id, so the same page, bookmark or
   download uploaded twice updates one row instead of creating two.
@@ -130,10 +108,10 @@ SIGN-IN AND SETUP
   ever typed into the extension, which stores tokens, never credentials.
 • No cookie access at all. The cookies permission is not requested, so the
   extension cannot read the session cookies of any site you visit.
-• No server URL to paste and no API key to copy. After sign-in the extension
-  asks your Portal where your Memory server runs and points itself there. If
-  you run Memory on more than one machine, the popup asks which one, and treats
-  your answer as deliberate so later auto-discovery never overrides it.
+• After sign-in the extension asks your Portal where your Memory server runs.
+  You can choose a discovered server or enter your own address. The browser
+  requests access to the selected origin only. Typed remote addresses require
+  HTTPS; HTTP is allowed for loopback on this computer.
 • Your session renews in the background — you see a sign-in prompt only when
   one is genuinely required.
 
@@ -151,7 +129,8 @@ WHAT IT DOES NOT COLLECT
   description when asked, and stores nothing.
 • Nothing from browser-internal pages — chrome://, about:, file://, data:,
   blob:, javascript: and extension URLs are filtered out of every capture path.
-• Nothing at all while you are signed out.
+• No browsing capture while you are signed out. Error reporting has its own
+  switch, available before sign-in.
 
 CONTROLS
 • Independent switches for history, bookmarks, downloads, background auto-sync,
@@ -163,66 +142,37 @@ CONTROLS
 • Sign out to stop all capture; remove the extension to clear its local state.
 
 HOW IT BEHAVES
-• Nothing is lost because your server was offline. Failed captures go to a
-  local queue — 500 items, 5 attempts each, so one bad record cannot wedge the
-  rest — and are retried at the start of the next sync, automatic or manual.
+• Live captures stay in a local queue until the server acknowledges them.
+  Transient outages and expired sign-ins do not use up the retry count. The
+  queue keeps at most 24 hours, 2,000 items or 50 MiB, dropping the oldest
+  entries when a limit is reached. A record rejected by the server is retried
+  up to five times. History, bookmarks and downloads are rescanned on sync.
 • Background work runs on browser alarms rather than timers, so scheduled work
   survives the browser suspending the extension.
 • A readable sync log keeps the last 50 runs with time range, entries
   processed, entries uploaded, status, error and duration. Export it as JSON or
   clear it whenever you like.
-• Adding a supported site is a JSON profile, not a code change, and the
-  manifest's site list is generated from that registry — so the 13 sites named
-  here are exactly the sites this extension can reach.
-
 WHAT YOU NEED
-• A Companion Memory server you can reach, and a Companion account to sign in
-  with. This is not a hosted service — without your own server there is nowhere
-  for the backup to go, and the extension uploads nothing.
-• Chrome, Firefox and Safari, plus Edge, Brave, Opera and DuckDuckGo.
+• A Companion account and a reachable Companion Memory server associated with
+  it, or one you configure yourself. Without a reachable server, browsing
+  captures stay local within the retry limits above.
 ```
 
-### What's new since 1.4.0
+### What's new since the public 1.6.1 build
 
 ```
-NEW SITES — five profiles went live this cycle, bringing the total to 13.
-They were registered in earlier builds but unreachable until now.
-• CNN and WSJ — headlines, summaries, authors, sections. WSJ also reads the
-  market quotes shown on those pages.
-• Quora — questions, answers, follows.
-• Airbnb — trips, wish lists, and hosting listings including earnings.
-• Robinhood — portfolio, order history and watch list. OFF by default, and
-  named here deliberately: it is the most sensitive thing the extension reads.
-
-NEW: "INCLUDE FINANCIAL ACCOUNTS" OPT-IN
-• One checkbox, off by default, gating the Robinhood profile. The gate runs
-  before any DOM read, so with it off nothing on your brokerage page is read.
-
-SIGN-IN REBUILT ON OPENID CONNECT
-• Authorization-code + PKCE through Companion Portal in a browser-managed
-  window, replacing the old cookie-and-CSRF login. Your password never reaches
-  the extension.
-• The cookies permission was removed from the manifest entirely. The identity
-  permission was added for the auth window.
-• Zero-configuration setup: the extension asks your Portal where your Memory
-  server runs and points itself there.
-
-PRIVACY FIXES
-• Ignore lists now cover every kind of capture. They previously applied only to
-  live page visits and history backfill, so site profiles, bookmarks, downloads
-  and saved highlights slipped past them.
-• Turning History off now also stops the live page-visit feed, not just the
-  backfill.
-• The Disney+ and Hulu profiles no longer read account email, plan type,
-  billing date, or whether a profile is a kids profile.
-
-ALSO
-• Durable capture queue (500 items, 5 attempts) so nothing is lost when your
-  server is unreachable; it drains at the start of every sync.
-• Background scheduling moved onto browser alarms, so scheduled work survives
-  Chrome MV3 service-worker suspension.
-• Highlight capture: select a passage, right-click, save it as a searchable
-  annotation.
+• Self-hosted Memories appear as a choice after sign-in. You can also enter an
+  address before sign-in. Access is requested only for the selected server.
+• Clearer first-run setup, connection status and sign-in errors.
+• Per-category consent before a sensitive site profile reads its page.
+• Saved dates from supported sites no longer shift by a day across time zones.
+• History, bookmarks and downloads now honor per-record Memory receipts.
+  Rejected records remain pending instead of being marked synced.
+• Live captures are stored before upload and removed only after acknowledgment.
+  A background-worker stop during upload therefore leaves the batch queued.
+• Temporary network or server failures do not count toward the five-attempt
+  limit for records the server itself rejects. The queue still has age, count
+  and size limits described above.
 ```
 
 ---
@@ -260,7 +210,8 @@ request.
 | Host access — `<all_urls>` content script | A lightweight script reports scroll depth and the page `<meta name="description">` when the extension asks. It stores nothing and does not read page text or HTML. Highlight capture is handled by the background script from the context-menu event, not by this script. |
 | Host access — 14 site-profile match patterns | The supported-site profiles listed in the description. Each runs only on its own domain. |
 
-**Data-use disclosures (Chrome privacy tab)** — declare **all** of:
+**Data-use disclosures (Chrome privacy tab)** — map the applicable categories
+and explain error reporting separately:
 
 | Category | Why it applies |
 |---|---|
@@ -268,10 +219,15 @@ request.
 | User activity | Bookmarks, downloads, scroll depth. |
 | Website content | Saved highlights, page meta descriptions, structured items from site profiles. |
 | **Financial and payment information** | The Robinhood profile's holdings and order history, and WSJ market quotes. Required even though the Robinhood profile is opt-in — the capability ships. |
+| Personally identifiable information | Account name and email used for Portal sign-in, and a generated device descriptor used to label records on the user's server. |
+| Authentication information | Portal tokens and an optional Memory capture key stored by the extension to authenticate uploads. |
+| Separate error-report disclosure | The extension's own error details go to Lifescope's error-tracking service when Send error reports is enabled; no captured browsing content is included. |
 
 Declare: data is **not sold**, **not used for purposes unrelated to the single
-purpose**, and **not transferred to third parties** (it goes to the user's own
-server; the Portal receives sign-in identity only). Link the privacy policy URL.
+purpose**. Captured browsing data goes to the user's chosen Memory server;
+Portal receives sign-in identity, and the error-tracking service receives
+sanitized diagnostics when enabled. Describe those separate paths accurately
+in any transfer declaration. Link the extension-specific privacy policy URL.
 
 ---
 

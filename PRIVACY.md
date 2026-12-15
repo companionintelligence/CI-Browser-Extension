@@ -2,7 +2,7 @@
 
 **Effective date:** 2026-08-02
 **Publisher:** Lifescope Inc.
-**Canonical URL:** https://ci.computer/privacy-policy
+**Canonical URL:** https://github.com/companionintelligence/CI-Browser-Extension/blob/master/PRIVACY.md
 
 The Companion Intelligence ("CI") Browser Extension is a personal web-archival
 tool. It records _your own_ browsing activity and sends it to a **Companion
