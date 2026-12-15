@@ -9,10 +9,16 @@
 
 ## Verification
 
+<!-- Give the tested commit and link the check run or log. Explain any failed, skipped, or deferred checks. -->
+
 - [ ] `yarn lint`
 - [ ] `yarn compile`
 - [ ] `yarn test`
 - [ ] Built and loaded unpacked, if the change is user-visible
+
+## Release
+
+<!-- When shipping, link the browser package and checksum. Record the store, approval, and rollback. -->
 
 ---
 
