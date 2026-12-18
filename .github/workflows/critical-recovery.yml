@@ -1,0 +1,49 @@
+name: Critical browser capture recovery
+
+on:
+  pull_request:
+  schedule:
+    - cron: '43 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: critical-recovery-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  critical:
+    name: Browser capture and retry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          corepack enable
+          yarn install --immutable
+      - name: Exercise capture recovery and identity contracts
+        id: tests
+        run: yarn test --runInBand --runTestsByPath src/services/oidcAuth.test.ts src/lib/captureValidation.test.ts src/lib/captureQueue.test.ts src/lib/captureFilter.test.ts src/lib/retryGate.test.ts src/lib/syncedItems.test.ts
+      - name: Record evidence
+        if: always()
+        env:
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          {
+            printf '### Critical browser capture recovery\\n\\n'
+            printf 'Commit %s\\n' "$GITHUB_SHA"
+            printf 'OIDC, capture queue, validation, filtering, retry gate and synced item deduplication: %s\\n' "${TESTS:-skipped}"
+            printf 'Physical devices and live production: skipped (isolated CI)\\n'
+          } >> "$GITHUB_STEP_SUMMARY"
