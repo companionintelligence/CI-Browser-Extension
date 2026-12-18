@@ -42,8 +42,8 @@ jobs:
           TESTS: ${{ steps.tests.outcome }}
         run: |
           {
-            printf '### Critical browser capture recovery\\n\\n'
-            printf 'Commit %s\\n' "$GITHUB_SHA"
-            printf 'OIDC, capture queue, validation, filtering, retry gate and synced item deduplication: %s\\n' "${TESTS:-skipped}"
-            printf 'Physical devices and live production: skipped (isolated CI)\\n'
+            printf '### Critical browser capture recovery\n\n'
+            printf 'Commit %s\n' "$GITHUB_SHA"
+            printf 'OIDC, capture queue, validation, filtering, retry gate and synced item deduplication: %s\n' "${TESTS:-skipped}"
+            printf 'Physical devices and live production: skipped (isolated CI)\n'
           } >> "$GITHUB_STEP_SUMMARY"
