@@ -20,11 +20,15 @@
  * (RFC 8707), so the id_token is addressed to that Memory. A refresh grant
  * never carries it: Portal honours it on the code exchange only.
  *
+ * When the Memory in use lists ML-DSA-65 in its health, the code exchange and
+ * every refresh carry `ci_token_alg=ML-DSA-65` (see ./tokenAlg).
+ *
  * Pure helpers (PKCE, authorize-URL, redirect parsing, token-request body) are
  * separated from the `browser`/network flow so they unit-test without a browser.
  */
 
 import { OIDC_CLIENT_ID } from "./portalConfig";
+import { tokenAlgFor, type TokenAlg } from "./tokenAlg";
 
 const STORAGE_KEY = "oidcTokens";
 const PENDING_AUTH_KEY = "oidcPendingAuth";
@@ -381,6 +385,8 @@ export interface PreparedAuthorize {
    * sign-in must not fail because a Memory left the account.
    */
   resourceOptional?: boolean;
+  /** `ci_token_alg` for the code exchange, from the Memory's health. */
+  tokenAlg?: TokenAlg;
 }
 
 export async function prepareAuthorizeRequest(
@@ -394,6 +400,7 @@ export async function prepareAuthorizeRequest(
   const challenge = await pkceChallenge(verifier);
   const state = randomString(16);
   const redirectUri = resolveRedirectUri(config);
+  const tokenAlg = await tokenAlgFor(config.memoryUrl, { fresh: true });
   const authorizeUrl = buildAuthorizeUrl(authorization_endpoint, {
     clientId: config.clientId,
     redirectUri,
@@ -415,6 +422,7 @@ export async function prepareAuthorizeRequest(
     ...(opts?.resource
       ? { resource: opts.resource, resourceOptional: opts.resourceOptional }
       : {}),
+    ...(tokenAlg ? { tokenAlg } : {}),
   };
 }
 
@@ -425,6 +433,8 @@ export interface OidcConfig {
   clientId: string;
   /** Space-delimited scopes; `offline_access` requests a refresh token. */
   scopes: string;
+  /** The Memory the tokens are sent to, asked which signature it accepts. */
+  memoryUrl?: string;
 }
 
 export interface OidcTokens {
@@ -961,12 +971,13 @@ async function exchangeAuthorizationCode(
     throw new Error("OIDC authorize returned no code");
   }
 
-  const params = {
+  const params: Record<string, string> = {
     grant_type: "authorization_code",
     code: parsed.code,
     redirect_uri: prepared.redirectUri,
     client_id: clientId,
     code_verifier: prepared.verifier,
+    ...(prepared.tokenAlg ? { ci_token_alg: prepared.tokenAlg } : {}),
   };
 
   let tokens: OidcTokens;
@@ -1159,18 +1170,29 @@ export async function signInSilently(
   }
 }
 
-/** Refresh with the stored refresh_token; stores + returns the new tokens. */
-export async function refresh(config: OidcConfig): Promise<OidcTokens> {
+/**
+ * Refresh with the stored refresh_token; stores + returns the new tokens.
+ * `tokenAlg` overrides what the Memory's health says: null asks for Ed25519.
+ */
+export async function refresh(
+  config: OidcConfig,
+  opts: { tokenAlg?: TokenAlg | null } = {},
+): Promise<OidcTokens> {
   const current = await loadTokens();
   if (!current?.refresh_token) {
     throw new Error("No refresh token");
   }
 
+  const tokenAlg =
+    opts.tokenAlg === undefined
+      ? await tokenAlgFor(config.memoryUrl)
+      : opts.tokenAlg;
   const { token_endpoint } = await discover(config.issuer);
   const tokens = await postToken(token_endpoint, {
     grant_type: "refresh_token",
     refresh_token: current.refresh_token,
     client_id: config.clientId,
+    ...(tokenAlg ? { ci_token_alg: tokenAlg } : {}),
   });
   // better-auth may not rotate the refresh token — keep the old one if absent.
   if (!tokens.refresh_token) {
