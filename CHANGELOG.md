@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Post-quantum sign-in tokens.** When your Memory says it accepts ML-DSA-65
+  tokens, the extension asks CI-Portal to sign its tokens that way. If the
+  Memory, or the Hub in front of it, then refuses one, the extension gets an
+  Ed25519 token at once, saves the capture with it, and asks again a day
+  later. A Memory that does not say so gets Ed25519 tokens, as before.
+
 ## [1.6.4] - 2026-12-03
 
 ### Added

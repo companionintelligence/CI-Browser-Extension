@@ -210,9 +210,12 @@ void (async () => {
 })();
 
 function oidcConfig() {
-  const { portalUrl, portalIssuer } = store.getState().ciState;
+  const { portalUrl, portalIssuer, serverURL } = store.getState().ciState;
 
-  return portalOidcConfig({ portalUrl, portalIssuer });
+  return {
+    ...portalOidcConfig({ portalUrl, portalIssuer }),
+    memoryUrl: serverURL || undefined,
+  };
 }
 
 // Resolves once the persisted settings are in the store. Anything that picks a
@@ -426,7 +429,21 @@ async function postBrowserCaptures(
     : allowed;
 
   try {
-    const result = await sendBrowserCaptures(serverURL, token, batch);
+    const result = await sendBrowserCaptures(serverURL, token, batch).catch(
+      async (error: unknown) => {
+        // An older Hub gateway refuses ML-DSA-65 tokens: retry once with an
+        // Ed25519 one. A refusal of that retry is not retried.
+        const retryToken =
+          error instanceof Error && /HTTP 401\b/.test(error.message)
+            ? await memoryConnection.fallBackToEd25519(serverURL, token)
+            : null;
+        if (!retryToken) {
+          throw error;
+        }
+
+        return sendBrowserCaptures(serverURL, retryToken, batch);
+      },
+    );
     const rejectedIndices = result.rejectedIndices.map(
       (index) => originalIndices[index],
     );
@@ -560,7 +577,30 @@ const SYNCED_DOWNLOADS_KEY = "syncedDownloads";
 const SYNCED_HISTORY_KEY = "syncedHistory";
 
 // Concurrent callers share one attempt; transient failures back off.
-const deviceSetup = createRetryGate(registerDevice);
+const deviceSetup = createRetryGate(registerDeviceOrFallBack);
+
+// An older Hub gateway refuses ML-DSA-65 tokens: after a 401 on one, register
+// once more with an Ed25519 token. That retry is not retried. (A wrapper, not
+// registerDevice calling itself: with that, `wxt prepare` loads axios when it
+// imports this file, and fails.)
+async function registerDeviceOrFallBack(): Promise<string> {
+  const token = await resolveServerToken();
+  try {
+    return await registerDevice();
+  } catch (error) {
+    const { serverURL } = store.getState().ciState;
+    if (
+      !token ||
+      !serverURL ||
+      !(error instanceof Error && /\(HTTP 401\)/.test(error.message)) ||
+      !(await memoryConnection.fallBackToEd25519(serverURL, token))
+    ) {
+      throw error;
+    }
+
+    return registerDevice();
+  }
+}
 
 // Helper function to validate URLs
 function isValidUrl(url: string): boolean {

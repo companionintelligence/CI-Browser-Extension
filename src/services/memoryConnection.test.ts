@@ -8,8 +8,9 @@ import {
   createMemoryConnection,
   type ConnectionState,
 } from "./memoryConnection";
-import type { OidcConfig } from "./oidcAuth";
+import { refresh, signIn, type OidcConfig } from "./oidcAuth";
 import { savePendingConnection } from "./selfHostedMemory";
+import { ED25519_ONLY_TTL_MS, resetTokenAlgCache } from "./tokenAlg";
 
 if (!(globalThis.crypto && "subtle" in globalThis.crypto)) {
   Object.defineProperty(globalThis, "crypto", {
@@ -533,5 +534,139 @@ describe("renewing the session", () => {
 
     await expect(connection().sessionToken()).resolves.toBe(PLAIN);
     expect(tokenBodies[0].has("resource")).toBe(false);
+  });
+});
+
+// ADR 004, decision 6: an older Hub gateway refuses ML-DSA-65 tokens even
+// when its Memory lists them, so a 401 on one falls back to Ed25519, once.
+describe("an ML-DSA-65 token refused by the Memory", () => {
+  const PQ_CONFIG: OidcConfig = { ...CONFIG, memoryUrl: HUB_MEMORY };
+  const signed = (alg: string) =>
+    `${Buffer.from(JSON.stringify({ alg })).toString("base64url")}.${
+      jwt("ci-browser-extension").split(".")[1]
+    }.s`;
+  const ML_DSA = signed("ML-DSA-65");
+  const ED25519 = signed("EdDSA");
+
+  /** Portal signs as asked; the Memory's health lists ML-DSA-65. */
+  let portalIgnoresAsk: boolean;
+
+  const pqConnection = () =>
+    createMemoryConnection({
+      getState: () => state,
+      update: (patch) => {
+        state = { ...state, ...patch };
+      },
+      config: () => PQ_CONFIG,
+      keyName: () => "Companion browser extension · Chrome on macOS",
+    });
+
+  beforeEach(() => {
+    resetTokenAlgCache();
+    portalIgnoresAsk = false;
+    state = { ...state, serverURL: HUB_MEMORY };
+    signedInWith(ML_DSA);
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url === `${HUB_MEMORY}/api/health`) {
+        return Response.json({ portalTokenAlgs: ["EdDSA", "ML-DSA-65"] });
+      }
+
+      if (url.includes("/.well-known/")) {
+        return Response.json({
+          authorization_endpoint: `${CONFIG.issuer}/oauth2/authorize`,
+          token_endpoint: `${CONFIG.issuer}/oauth2/token`,
+        });
+      }
+
+      const body = new URLSearchParams(String(init?.body));
+      tokenBodies.push(body);
+
+      return Response.json({
+        access_token: "access",
+        refresh_token: "refresh",
+        expires_in: 3600,
+        id_token:
+          body.get("ci_token_alg") || portalIgnoresAsk ? ML_DSA : ED25519,
+      });
+    }) as typeof fetch;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("refreshes once without ci_token_alg and hands back an Ed25519 token", async () => {
+    await expect(
+      pqConnection().fallBackToEd25519(HUB_MEMORY, ML_DSA),
+    ).resolves.toBe(ED25519);
+
+    expect(tokenBodies).toHaveLength(1);
+    expect(tokenBodies[0].get("grant_type")).toBe("refresh_token");
+    expect(tokenBodies[0].has("ci_token_alg")).toBe(false);
+    expect((storage.oidcTokens as { id_token: string }).id_token).toBe(ED25519);
+  });
+
+  it("remembers the Memory as Ed25519-only for 24 hours, then asks again", async () => {
+    const start = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(start);
+    await pqConnection().fallBackToEd25519(HUB_MEMORY, ML_DSA);
+
+    await refresh(PQ_CONFIG);
+    expect(tokenBodies[1].has("ci_token_alg")).toBe(false);
+
+    now.mockReturnValue(start + ED25519_ONLY_TTL_MS + 1);
+    await refresh(PQ_CONFIG);
+    expect(tokenBodies[2].get("ci_token_alg")).toBe("ML-DSA-65");
+  });
+
+  it("never falls back for a token that is not ML-DSA-65, so a retry cannot loop", async () => {
+    const memory = pqConnection();
+
+    await expect(memory.fallBackToEd25519(HUB_MEMORY, ED25519)).resolves.toBe(
+      null,
+    );
+    await expect(
+      memory.fallBackToEd25519(HUB_MEMORY, "capture-key-1"),
+    ).resolves.toBeNull();
+    expect(tokenBodies).toEqual([]);
+    expect(storage.oidcEd25519OnlyMemories).toBeUndefined();
+  });
+
+  it("makes one refresh for requests refused with the same token", async () => {
+    const memory = pqConnection();
+
+    const answers = await Promise.all([
+      memory.fallBackToEd25519(HUB_MEMORY, ML_DSA),
+      memory.fallBackToEd25519(HUB_MEMORY, ML_DSA),
+    ]);
+
+    expect(answers).toEqual([ED25519, ED25519]);
+    expect(tokenBodies).toHaveLength(1);
+  });
+
+  it("does not retry when Portal still signs ML-DSA-65", async () => {
+    portalIgnoresAsk = true;
+
+    await expect(
+      pqConnection().fallBackToEd25519(HUB_MEMORY, ML_DSA),
+    ).resolves.toBeNull();
+    expect(tokenBodies).toHaveLength(1);
+  });
+
+  it("without a refresh token, falls back on the next sign-in instead", async () => {
+    storage.oidcTokens = {
+      access_token: "access",
+      expires_at: Date.now() + 3_600_000,
+      id_token: ML_DSA,
+    };
+
+    await expect(
+      pqConnection().fallBackToEd25519(HUB_MEMORY, ML_DSA),
+    ).resolves.toBeNull();
+    expect(tokenBodies).toEqual([]);
+
+    await signIn(PQ_CONFIG);
+    expect(tokenBodies[0].get("grant_type")).toBe("authorization_code");
+    expect(tokenBodies[0].has("ci_token_alg")).toBe(false);
   });
 });

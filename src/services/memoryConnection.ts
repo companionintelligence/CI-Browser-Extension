@@ -22,6 +22,7 @@ import {
   isAddressedTo,
   loadRefusedResource,
   loadTokens,
+  refresh,
   ResourceRefusedError,
   shouldUseTabAuthFlow,
   signIn,
@@ -40,6 +41,7 @@ import {
   type PendingConnection,
   type SelfHostedMemory,
 } from "./selfHostedMemory";
+import { jwtAlg, markEd25519Only, ML_DSA_65 } from "./tokenAlg";
 
 export type MemoryConnectError = "refused" | "failed";
 
@@ -270,6 +272,63 @@ export function createMemoryConnection(deps: MemoryConnectionDeps) {
     setKeyUrl(null);
   }
 
+  // The fallback for the last refused token, shared by requests refused with
+  // it at the same time, so they make one refresh between them.
+  let lastFallback: { token: string; run: Promise<string | null> } | null =
+    null;
+
+  async function ed25519Token(url: string): Promise<string | null> {
+    await markEd25519Only(url);
+    // Without a refresh token the next sign-in asks for Ed25519 instead.
+    if (!(await loadTokens())?.refresh_token) {
+      return null;
+    }
+
+    try {
+      let tokens: OidcTokens | null = await refresh(deps.config(), {
+        tokenAlg: null,
+      });
+      // A refresh that brings no id_token: renew it as sessionToken does,
+      // which now asks for Ed25519 too.
+      if (!tokens.id_token) {
+        tokens = await renew();
+      }
+
+      const idToken = tokens?.id_token;
+
+      return idToken && fits(idToken) && jwtAlg(idToken) !== ML_DSA_65
+        ? idToken
+        : null;
+    } catch (error) {
+      console.warn("Getting an Ed25519 token after a refusal failed:", error);
+
+      return null;
+    }
+  }
+
+  /**
+   * The Memory at `url` answered 401 to `token`. When that was an ML-DSA-65
+   * token, the Hub gateway in front of the Memory may predate ML-DSA-65 (ADR
+   * 004, decision 6): the Memory is remembered as Ed25519-only for 24 hours
+   * and one Ed25519 token is fetched for one retry. Null means do not retry,
+   * which is always the answer for a token that is not ML-DSA-65, so a
+   * refused retry never loops.
+   */
+  function fallBackToEd25519(
+    url: string,
+    token: string,
+  ): Promise<string | null> {
+    if (jwtAlg(token) !== ML_DSA_65 || url !== deps.getState().serverURL) {
+      return Promise.resolve(null);
+    }
+
+    if (lastFallback?.token !== token) {
+      lastFallback = { token, run: ed25519Token(url) };
+    }
+
+    return lastFallback.run;
+  }
+
   async function forgetDeclinedKey(): Promise<void> {
     const record = await loadCaptureKeyRecord();
     if (record?.declined) {
@@ -441,6 +500,7 @@ export function createMemoryConnection(deps: MemoryConnectionDeps) {
     sessionToken,
     ensureCaptureKey,
     noteRejected,
+    fallBackToEd25519,
     connectPending,
     dropRefusedSelection,
     afterSignIn,

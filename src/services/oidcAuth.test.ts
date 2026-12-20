@@ -31,8 +31,10 @@ import {
   loadPendingAuth,
   loadLastAuthFailure,
   CALLBACK_PAGE_OWNERSHIP_MS,
+  refresh,
   type OidcConfig,
 } from "./oidcAuth";
+import { resetTokenAlgCache } from "./tokenAlg";
 
 /** Build an unsigned JWT whose payload carries the given exp (epoch seconds). */
 function jwtWithExp(exp: number): string {
@@ -743,6 +745,120 @@ describe("getAccessToken", () => {
     installBrowser(() => undefined);
     installFetch({});
     expect(await getAccessToken(CONFIG)).toBeNull();
+  });
+});
+
+// ADR 004, decision 6: the extension asks for ML-DSA-65 tokens when the
+// Memory it sends to lists them in its health.
+describe("ci_token_alg", () => {
+  const MEMORY = "https://ci-memory-den.companionintel.com";
+  const PQ_CONFIG: OidcConfig = { ...CONFIG, memoryUrl: MEMORY };
+
+  function serve(health: () => Promise<unknown>) {
+    const tokenBodies: URLSearchParams[] = [];
+    (global as { fetch?: unknown }).fetch = jest.fn(
+      async (url: string, init?: RequestInit) => {
+        if (url === `${MEMORY}/api/health`) {
+          return health();
+        }
+
+        if (url.includes("/.well-known/openid-configuration")) {
+          return Response.json({
+            authorization_endpoint: AUTHZ,
+            token_endpoint: TOKEN,
+          });
+        }
+
+        tokenBodies.push(new URLSearchParams(String(init?.body)));
+
+        return Response.json({
+          access_token: "AT",
+          refresh_token: "RT",
+          expires_in: 3600,
+          id_token: "IT",
+        });
+      },
+    );
+
+    return tokenBodies;
+  }
+
+  async function signInThenRefresh(): Promise<void> {
+    installBrowser((url) => {
+      const state = new URL(url).searchParams.get("state");
+
+      return `https://abcd.chromiumapp.org/?code=AUTHCODE&state=${state}`;
+    });
+    await signIn(PQ_CONFIG);
+    await refresh(PQ_CONFIG);
+  }
+
+  beforeEach(() => {
+    resetTokenAlgCache();
+  });
+
+  it("is sent on the code exchange and on refresh when health lists ML-DSA-65", async () => {
+    const bodies = serve(async () =>
+      Response.json({ portalTokenAlgs: ["EdDSA", "ML-DSA-65"] }),
+    );
+    await signInThenRefresh();
+
+    expect(bodies.map((b) => b.get("grant_type"))).toEqual([
+      "authorization_code",
+      "refresh_token",
+    ]);
+    expect(bodies.map((b) => b.get("ci_token_alg"))).toEqual([
+      "ML-DSA-65",
+      "ML-DSA-65",
+    ]);
+  });
+
+  it.each([
+    ["the field is missing", async () => Response.json({ status: "ok" })],
+    ["health fails", async () => new Response("", { status: 503 })],
+    [
+      "the Memory cannot be reached",
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])("is not sent when %s, and sign-in still works", async (_, health) => {
+    const bodies = serve(health);
+    await signInThenRefresh();
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies.map((b) => b.has("ci_token_alg"))).toEqual([false, false]);
+    expect((await loadTokens())?.access_token).toBe("AT");
+  });
+
+  it("is sent with a resource for a self-hosted Memory too", async () => {
+    const bodies = serve(async () =>
+      Response.json({ portalTokenAlgs: ["ML-DSA-65"] }),
+    );
+    installBrowser((url) => {
+      const state = new URL(url).searchParams.get("state");
+
+      return `https://abcd.chromiumapp.org/?code=AUTHCODE&state=${state}`;
+    });
+    await signIn(PQ_CONFIG, { resource: "urn:ci:device:sh-1" });
+
+    expect(bodies[0].get("resource")).toBe("urn:ci:device:sh-1");
+    expect(bodies[0].get("ci_token_alg")).toBe("ML-DSA-65");
+  });
+
+  it("is left off a refresh asked for Ed25519", async () => {
+    const bodies = serve(async () =>
+      Response.json({ portalTokenAlgs: ["ML-DSA-65"] }),
+    );
+    installBrowser(() => undefined);
+    store.oidcTokens = {
+      access_token: "OLD",
+      refresh_token: "RT",
+      expires_at: Date.now() - 1000,
+    };
+
+    await refresh(PQ_CONFIG, { tokenAlg: null });
+    expect(bodies[0].has("ci_token_alg")).toBe(false);
   });
 });
 
