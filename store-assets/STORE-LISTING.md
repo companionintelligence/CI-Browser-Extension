@@ -1,4 +1,4 @@
-# Store Listing Kit — Companion Intelligence v1.6.4
+# Store Listing Kit — Companion Intelligence v1.7.0
 
 > Copy-paste source for Chrome Web Store, Firefox AMO, Microsoft Edge Add-ons, and Apple App Store
 > submissions. Assets live alongside this file in `chrome/`, `safari/`, and
@@ -24,7 +24,7 @@
 | **Privacy policy URL** | https://github.com/companionintelligence/CI-Browser-Extension/blob/master/PRIVACY.md |
 | **Support email** | support@ci.computer _(confirm a monitored inbox)_ |
 | **Homepage** | https://ci.computer |
-| **Version** | 1.6.4 |
+| **Version** | 1.7.0 |
 
 ### Short summary (≤132 chars — Chrome & AMO)
 
@@ -173,6 +173,9 @@ WHAT YOU NEED
 • Temporary network or server failures do not count toward the five-attempt
   limit for records the server itself rejects. The queue still has age, count
   and size limits described above.
+• Post-quantum sign-in: when your Memory supports it, the extension's sign-in
+  tokens are signed with ML-DSA-65 instead of Ed25519. Otherwise sign-in works
+  as before.
 ```
 
 ---
