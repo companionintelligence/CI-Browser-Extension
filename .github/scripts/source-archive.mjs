@@ -162,8 +162,9 @@ export function buildInstructions({ packages, withReporting }) {
   const lines = [
     "# Building the Firefox package from this source archive",
     "",
-    "Needs Node.js 22 with Corepack, which selects the Yarn version named in package.json.",
+    "Needs Node.js 26 with Corepack 0.36.0, which selects the Yarn version named in package.json.",
     "",
+    "    npm install --global corepack@0.36.0",
     "    corepack enable",
     "    yarn install --immutable",
     "    yarn build:firefox",

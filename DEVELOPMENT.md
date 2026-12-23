@@ -81,7 +81,8 @@ Firefox package from the review source archive it makes
 `SOURCE-BUILD.md`:
 
 ```bash
-corepack enable           # Node.js 22
+npm install --global corepack@0.36.0   # Node.js 26, which comes without Corepack
+corepack enable
 yarn install --immutable
 yarn build:firefox        # → .output/firefox-mv2, identical to the package
 ```

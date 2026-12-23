@@ -28,12 +28,12 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: 22.x
+        node-version: 26.x
         registry-url: "https://npm.pkg.github.com"
         scope: "@companionintelligence"
 
     - name: Enable Corepack (yarn 4)
-      run: corepack enable
+      run: npm install --global corepack@0.36.0 && corepack enable
 
     - name: Install dependencies
       run: yarn install --immutable
