@@ -83,7 +83,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version: '26.x'
       - name: Plan the run
         id: plan
         env:
@@ -130,11 +130,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version: '26.x'
           registry-url: 'https://npm.pkg.github.com'
           scope: '@companionintelligence'
       - name: Enable Corepack (yarn 4)
-        run: corepack enable
+        run: npm install --global corepack@0.36.0 && corepack enable
       - name: Check the version
         id: version
         working-directory: src
@@ -227,7 +227,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version: '26.x'
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.artifact }}
@@ -262,7 +262,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version: '26.x'
       # Read when this job starts, not copied from the plan, so adding a missing
       # secret and using Re-run failed jobs reaches the store.
       - name: Stop when the store is not fully configured
@@ -314,7 +314,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version: '26.x'
       # Read when this job starts, not copied from the plan, so adding a missing
       # secret and using Re-run failed jobs reaches the store.
       - name: Stop when the store is not fully configured
@@ -469,7 +469,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version: '26.x'
       - name: Say what happened
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
