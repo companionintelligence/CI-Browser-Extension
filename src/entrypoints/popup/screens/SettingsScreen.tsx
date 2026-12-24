@@ -22,12 +22,15 @@ import {
 import {
   setState,
   saveUserSettings,
+  setScrapeConsent,
   toggleAutoSync,
   toggleBookmarkSync,
   toggleDownloadSync,
   toggleHistorySync,
 } from "@/store/ciStateSlice";
 import { parseUrl } from "@/utils";
+import { SCRAPE_PROFILES } from "@/scrape/profiles";
+import { dataCategoriesOf } from "@/scrape/types";
 import {
   hasBookmarksApi,
   hasDownloadsApi,
@@ -351,9 +354,15 @@ export function SettingsScreen({
     autoSyncEnabled,
     siteBlacklist,
     pageBlacklist,
+    scrapeConsent,
   } = ciState;
 
   const signedIn = isSignedIn(ciState);
+  // The switch appears only when a shipped profile reads financial data, so it
+  // never offers to control nothing.
+  const readsFinancial = SCRAPE_PROFILES.some((profile) =>
+    dataCategoriesOf(profile).includes("financial"),
+  );
   const [switching, setSwitching] = useState(false);
   const [lastSyncTimes, setLastSyncTimes] = useState<{
     bookmarks: number | null;
@@ -467,6 +476,18 @@ export function SettingsScreen({
           }
           onClick={() => push("ignored")}
         />
+        {readsFinancial && (
+          <SettingRow
+            id="financial-data-consent"
+            title={copy.settings.financialData}
+            description={copy.settings.financialDataSub}
+            checked={scrapeConsent.financial === true}
+            onCheckedChange={(granted) => {
+              dispatch(setScrapeConsent({ category: "financial", granted }));
+              dispatch(saveUserSettings());
+            }}
+          />
+        )}
         <TelemetryRow />
 
         <MemorySection canFind={!!accessToken} />

@@ -35,8 +35,8 @@ When you are signed in and a data type is enabled, the extension collects:
 | **Bookmarks** | URL, title, and date added, on create and change | Bookmarks | Off |
 | **Downloads** | File URL, filename, size, and state | Downloads | Off |
 | **Highlighted text** | Text you explicitly select and save via the right-click menu | On demand | — |
-| **Supported-site data** | Structured items from pages you open on 13 sites — see §2 | Built-in profiles | On (except financial) |
-| **Financial-account data** | Portfolio holdings, order history, and watchlist on Robinhood | Include financial accounts | **Off** |
+| **Supported-site data** | Structured items from pages you open on 12 sites — see §2 | Built-in profiles | On (except financial) |
+| **Financial data** | Market quotes on WSJ pages: symbol, price, and change | Financial data (Settings) | **Off** |
 | **Device descriptor** | Browser name, OS, and a generated device id used to label your data on your server | Automatic | — |
 | **Crash reports** | The extension's own error message, stack trace, and version — see §3.1 | Send error reports | **On** |
 
@@ -48,21 +48,21 @@ storage on your machine.
 ## 2. Supported-site profiles
 
 A profile reads your own data from a site you are signed in to, only on the
-specific pages it was written for. Thirteen ship today:
+specific pages it was written for. Twelve ship today:
 
 | Sites | What is read |
 |---|---|
 | Netflix, Hulu, Disney+, Max, Paramount+, Prime Video (incl. `amazon.com/gp/video`) | Viewing history, watchlist, recommendations, profile names |
-| CNN, WSJ, Slashdot | Articles listed on pages you open; WSJ's markets section also records listed symbols and prices |
+| CNN, WSJ, Slashdot | Articles listed on pages you open. WSJ's market quotes (symbol, price, change) only when Financial data is on |
 | GitHub | Repositories, issues, pull requests, commits, activity |
 | Quora | Your questions, answers, and who you follow |
 | Airbnb | Trips, wishlist, hosting activity |
-| **Robinhood** | **Portfolio holdings, order history, watchlist — requires the "Include financial accounts" opt-in, which is off by default** |
 
-The financial opt-in gates *account* data. It is checked before the page is
-read: with the setting off, the extension does not read your brokerage page at
-all. WSJ's markets section is ordinary published market data on a news page and
-is not gated.
+The Financial data switch gates WSJ's market quotes: their symbol, price and
+change. It is checked before the page is read, so with the switch off the
+extension does not read the markets section at all. Your WSJ articles are read
+either way. The quotes are published market data, but the app stores list them
+under financial information, so they stay off until you turn them on.
 
 ## 3. What it does **not** collect
 
@@ -103,8 +103,8 @@ It specifically does **not** contain:
   **do not report at all** — no crash reporting code is included in them. Only
   the extension's background task and its popup can report.
 - **Your identity, account, tokens, cookies, bookmarks, history, downloads,
-  highlights, or anything a site profile read** — including anything from the
-  financial-accounts opt-in.
+  highlights, or anything a site profile read** — including market quotes read
+  with the Financial data switch on.
 - **Your locale, timezone, computer name, or a per-installation identifier.**
 
 **Turn it off** with **"Send error reports"** in the popup — it is there whether
@@ -152,12 +152,12 @@ previous cookie/CSRF login.
 | `alarms` | Schedule background sync without keeping the worker awake |
 | Host access — CI domains | Reach the Portal and your Memory server |
 | Optional host access — `https://*/*`, `localhost`, `127.0.0.1`, `[::1]` | Not granted at install. Asked, for one address, when you choose a self-hosted Memory or type a Memory address, so the extension can send your captures there |
-| Host access — `<all_urls>` content script | A lightweight script reports scroll depth and the page meta description on request. It stores nothing and does not read page text or HTML. Site profiles are separate and run only on their 14 declared match patterns. |
+| Host access — `<all_urls>` content script | A lightweight script reports scroll depth and the page meta description on request. It stores nothing and does not read page text or HTML. Site profiles are separate and run only on their 13 declared match patterns. |
 
 ## 7. Your controls
 
 - Turn any data type (history, bookmarks, downloads) on or off at any time.
-- Leave **Include financial accounts** off — it is off unless you enable it.
+- Leave **Financial data** off — it is off unless you turn it on.
 - Add sites or pages to **Ignored Pages and Sites** to exclude them from every
   form of capture.
 - Turn **Send error reports** off to stop crash reporting (§3.1).

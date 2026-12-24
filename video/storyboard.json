@@ -84,9 +84,9 @@
       "chapter": "saves",
       "seconds": 8,
       "reveal": "paced",
-      "title": "13 sites, filed as what they are",
+      "title": "12 sites, filed as what they are",
       "caption": "Titles and dates, not anonymous visits.",
-      "narration": "Thirteen sites get their own profile, so what you watched, read or booked is filed as titles and dates. Each runs only on its own site.",
+      "narration": "Twelve sites get their own profile, so what you watched, read or booked is filed as titles and dates. Each runs only on its own site.",
       "items": [
         {
           "label": "Streaming",
@@ -105,8 +105,8 @@
           "value": "Airbnb"
         },
         {
-          "label": "Brokerage",
-          "value": "Robinhood, off by default"
+          "label": "Markets",
+          "value": "WSJ quotes, off by default"
         }
       ],
       "transition": "cut"
@@ -134,8 +134,8 @@
           "value": "never requested"
         },
         {
-          "label": "Financial accounts",
-          "value": "never captured by default"
+          "label": "Financial data",
+          "value": "off until you turn it on"
         }
       ],
       "transition": "cut"

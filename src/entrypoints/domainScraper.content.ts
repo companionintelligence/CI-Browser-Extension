@@ -1,5 +1,6 @@
 import { SCRAPE_MATCH_PATTERNS } from "@/scrape/profiles";
 import { extract, profileForUrl } from "@/scrape/scraper";
+import { dataCategoriesOf } from "@/scrape/types";
 import { waitForSettled } from "@/scrape/readiness";
 import { mayRunProfile, readScrapeConsent } from "@/lib/scrapeSettings";
 
@@ -25,9 +26,9 @@ export default defineContentScript({
 
       // Check BEFORE the page is read: the point of the gate is not to read
       // consent-gated data, not to read it and drop it afterwards. A profile that
-      // declares no categories skips the storage read entirely, so it runs as it
-      // always has.
-      const consent = profile.dataCategories?.length
+      // declares no categories, on itself or on any selector, skips the storage
+      // read entirely, so it runs as it always has.
+      const consent = dataCategoriesOf(profile).length
         ? await readScrapeConsent()
         : {};
       if (!mayRunProfile(profile, consent)) {

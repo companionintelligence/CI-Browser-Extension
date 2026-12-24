@@ -83,8 +83,28 @@ describe("firefoxOptionalDisclosures", () => {
     ).toThrow(/"reading".*books\.example/);
   });
 
-  it("derives nothing from the shipped registry, which declares no categories", () => {
-    expect(firefoxOptionalDisclosures(SCRAPE_PROFILES)).toEqual([]);
+  it("derives the financial key from the shipped registry, through WSJ's market selector", () => {
+    expect(firefoxOptionalDisclosures(SCRAPE_PROFILES)).toEqual([
+      "financialAndPaymentInfo",
+    ]);
+  });
+
+  it("counts a category that a single selector declares", () => {
+    expect(
+      firefoxOptionalDisclosures([
+        {
+          domain: "news.example",
+          dataSelectors: {
+            markets: {
+              personalDataType: "financial_interests",
+              dataCategories: ["financial"],
+              container: ".quote",
+              fields: {},
+            },
+          },
+        },
+      ]),
+    ).toEqual(["financialAndPaymentInfo"]);
   });
 });
 

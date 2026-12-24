@@ -3,6 +3,8 @@
  *
  * A profile declares the categories it reads (`dataCategories`). A profile that
  * declares any category runs only once the user has granted every one of them.
+ * A selector may declare its own categories instead, which holds back only that
+ * selector (see `mayRunSelector`).
  * Consent is per category and off by default: granting `location` does not
  * grant `financial`, and a missing key grants nothing.
  *
@@ -28,6 +30,19 @@ export function mayRunProfile(
   consent: ScrapeConsent,
 ): boolean {
   return (profile.dataCategories ?? []).every(
+    (category) => consent[category] === true,
+  );
+}
+
+/**
+ * Whether one selector may run under these grants. Checks the selector's own
+ * categories only; the profile's are checked by `mayRunProfile`.
+ */
+export function mayRunSelector(
+  selector: { dataCategories?: DataCategory[] },
+  consent: ScrapeConsent,
+): boolean {
+  return (selector.dataCategories ?? []).every(
     (category) => consent[category] === true,
   );
 }

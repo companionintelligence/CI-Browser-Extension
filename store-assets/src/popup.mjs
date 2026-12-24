@@ -141,13 +141,13 @@ function togglesRow(y) {
   return { svg: s, y: y + 60 };
 }
 
-// The opt-in gate on sensitive scrape profiles (brokerage holdings and order
-// history). Drawn UNCHECKED on purpose: off by default is the product promise,
-// and a store screenshot showing it enabled would misrepresent the default.
+// The Financial data switch, which gates WSJ's market quotes. Drawn UNCHECKED
+// on purpose: off by default is the product promise, and a store screenshot
+// showing it enabled would misrepresent the default.
 function sensitiveRow(y) {
   let s = checkbox(28, y, false);
-  s += txt(54, y + 13, "Include financial accounts", { size: 12.5, fill: T.text, weight: 500 });
-  s += txt(54, y + 31, "Off by default", { size: 11, fill: T.muted });
+  s += txt(54, y + 13, "Financial data", { size: 12.5, fill: T.text, weight: 500 });
+  s += txt(54, y + 31, "Off by default: WSJ market quotes", { size: 11, fill: T.muted });
   return { svg: s, y: y + 46 };
 }
 

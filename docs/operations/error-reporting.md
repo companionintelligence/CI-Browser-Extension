@@ -21,7 +21,7 @@ Errors only, from **two contexts**:
 | Background (MV3 service worker / Firefox MV2 background page) | **yes** | Where the bugs are — sync, OIDC, ingest — and no user page is attached to it |
 | Popup (`popup.html`) | **yes** | A dedicated extension page |
 | `content.ts` (`<all_urls>`) | **no** | see §2 |
-| `domainScraper.content.ts` (14 site patterns) | **no** | see §2 |
+| `domainScraper.content.ts` (13 site patterns) | **no** | see §2 |
 | `oidcCallback.content.ts` | **no** | see §2 |
 
 Each event carries: the exception type, message and stack; a `component` tag

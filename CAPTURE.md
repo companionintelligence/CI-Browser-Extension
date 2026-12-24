@@ -73,7 +73,7 @@ what makes it searchable and useful to your assistant later.
 |---|---|---|
 | **Streaming** | Netflix, Hulu, Disney+, Max, Paramount+, Prime Video | `entertainment_preferences` — viewing history, watchlist, recommendations |
 | **Accounts** | Disney+, Hulu | `account_data` — profile names, account info |
-| **News & reading** | CNN, WSJ, Slashdot | `news_consumption`, `browsing_history` — articles read. WSJ's markets section also files as `financial_interests` |
+| **News & reading** | CNN, WSJ, Slashdot | `news_consumption`, `browsing_history` — articles read. WSJ's markets section also files as `financial_interests`, behind the Financial data switch |
 | **Work** | GitHub | `professional_activity` — repos, issues, pull requests, commits |
 | **Social** | Quora | `social_activity`, `social_connections` — questions, answers, follows |
 | **Travel** | Airbnb | `travel_history`, `travel_preferences`, `business_activity` — trips, wishlist, hosting |
@@ -87,11 +87,14 @@ category it declares. Consent is per category and off by default, so granting on
 never grants another. The check happens *before* reading the page: the extension
 does not read the data and then discard it, it does not read it at all.
 
-The gate is about *account* data, not the word "financial". WSJ's markets section
-produces `financial_interests`, but that is publicly-listed market data on a news
-page, the same class of thing as any other article you read, so WSJ declares no
-category. A profile that touches balances, holdings, health records or similar
-private data declares the matching category.
+The gate applies to a category, not to the word "financial". A profile can also
+declare categories on one selector: `dataCategories` on the selector holds back
+only that selector, and the rest of the profile runs. WSJ's markets section
+produces `financial_interests` and declares `financial` on that selector alone,
+so its articles are never gated. The market quotes are published data, but the
+stores list them as financial information, so they stay off until you turn on
+the Financial data switch. A profile that touches balances, holdings, health
+records or similar private data declares the matching category.
 
 No shipped profile declares a category today, and the popup has no screen for
 granting one yet. That screen ships with the first consent-gated profile, and its
