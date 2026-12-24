@@ -30,6 +30,7 @@ const DOM_SELECTOR_KEYS = [
   "personalDataType",
   "contentType",
   "occurredAtField",
+  "dataCategories",
   "container",
   "fields",
 ];
@@ -39,6 +40,7 @@ const JSON_SELECTOR_KEYS = [
   "personalDataType",
   "contentType",
   "occurredAtField",
+  "dataCategories",
   "from",
   "script",
   "rootPath",
@@ -129,6 +131,26 @@ function validateField(
 }
 
 /**
+ * A `dataCategories` list names only known categories. Shared by a profile and by
+ * each of its selectors, which may both declare one.
+ */
+function validateDataCategories(
+  path: string,
+  value: unknown,
+  issues: ValidationIssue[],
+): void {
+  const known =
+    Array.isArray(value) &&
+    value.every((c) => DATA_CATEGORIES.includes(c as DataCategory));
+  if (!known) {
+    issues.push({
+      path,
+      message: `must be an array of ${DATA_CATEGORIES.join(" | ")}, got ${JSON.stringify(value)}`,
+    });
+  }
+}
+
+/**
  * The selector-level keys shared by both source kinds: the classification, the
  * optional envelope declarations, and the unknown-key check.
  */
@@ -158,6 +180,14 @@ function validateSelectorCommon(
       path: `${at}.contentType`,
       message: `must be a dotted lowercase name such as "media.watch", got ${JSON.stringify(selector.contentType)}`,
     });
+  }
+
+  if (selector.dataCategories !== undefined) {
+    validateDataCategories(
+      `${at}.dataCategories`,
+      selector.dataCategories,
+      issues,
+    );
   }
 
   for (const key of Object.keys(selector)) {
@@ -315,16 +345,7 @@ export function validateProfile(raw: unknown): ValidationIssue[] {
   }
 
   if (raw.dataCategories !== undefined) {
-    const categories = raw.dataCategories;
-    const known =
-      Array.isArray(categories) &&
-      categories.every((c) => DATA_CATEGORIES.includes(c as DataCategory));
-    if (!known) {
-      issues.push({
-        path: "dataCategories",
-        message: `must be an array of ${DATA_CATEGORIES.join(" | ")}, got ${JSON.stringify(categories)}`,
-      });
-    }
+    validateDataCategories("dataCategories", raw.dataCategories, issues);
   }
 
   if (raw.readySelector !== undefined && !nonEmptyString(raw.readySelector)) {

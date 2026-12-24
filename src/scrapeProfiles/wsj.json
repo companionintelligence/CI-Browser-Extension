@@ -55,6 +55,7 @@
     },
     "markets": {
       "personalDataType": "financial_interests",
+      "dataCategories": ["financial"],
       "container": ".market-data, .quote, .WSJTheme--market-data",
       "fields": {
         "symbol": {

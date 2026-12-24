@@ -259,6 +259,8 @@ export const copy = {
     bookmarksSub: "New and existing bookmarks",
     downloads: "Downloads",
     downloadsSub: "Files you download",
+    financialData: "Financial data",
+    financialDataSub: "Market quotes on WSJ pages. Off until you turn it on.",
     lastSynced: (rel: string) => `Last synced ${rel}`,
     neverSynced: "Never synced",
     autoSync: "Sync automatically",

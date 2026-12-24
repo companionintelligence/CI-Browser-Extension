@@ -133,4 +133,29 @@ describe("consent gate in the content script", () => {
     );
     warn.mockRestore();
   });
+
+  it("reads consent for a profile that gates one selector, and hands it to the engine", async () => {
+    const quotesOnly = {
+      ...newsProfile,
+      dataSelectors: {
+        markets: {
+          personalDataType: "financial_interests",
+          dataCategories: ["financial"],
+          container: ".quote",
+          fields: {},
+        },
+      },
+    } as unknown as ScrapeProfile;
+    mocked(profileForUrl).mockReturnValue(quotesOnly);
+    storageGet.mockResolvedValue({ scrapeConsent: { financial: false } });
+
+    await runScript();
+
+    expect(storageGet).toHaveBeenCalled();
+    expect(extract).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(String),
+      { financial: false },
+    );
+  });
 });

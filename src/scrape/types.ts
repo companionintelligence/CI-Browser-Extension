@@ -60,6 +60,12 @@ interface ScrapeSelectorBase {
   contentType?: string;
   /** Name of the field whose value is the event time, e.g. `watchedDate`. */
   occurredAtField?: string;
+  /**
+   * Categories this selector reads, on top of the profile's own. Each must be
+   * granted before the selector runs. The rest of the profile still runs, so use
+   * this when one part of a site is sensitive and the rest is not.
+   */
+  dataCategories?: DataCategory[];
 }
 
 /** Items are rendered DOM elements: one container per item. */
@@ -103,10 +109,10 @@ export interface ScrapeProfile {
   targetUrl: string | string[];
   /**
    * Categories of personal data this profile reads that the user has to consent
-   * to. Declared per profile, so a profile with one gated selector is gated as a
-   * whole. Absent or empty: the profile runs as it always has. Otherwise it runs
-   * only once every listed category is granted (default off). See
-   * `@/lib/scrapeSettings`.
+   * to. They gate the whole profile: it runs only once every listed category is
+   * granted (default off). Absent or empty: the profile runs as it always has.
+   * To hold back one selector and let the rest run, declare its categories on
+   * that selector instead. See `@/lib/scrapeSettings`.
    */
   dataCategories?: DataCategory[];
   /**
@@ -119,6 +125,25 @@ export interface ScrapeProfile {
   /** How long to wait for `readySelector` before giving up. Default 8000 ms. */
   readyTimeoutMs?: number;
   dataSelectors: Record<string, ScrapeSelectorConfig>;
+}
+
+/**
+ * Every category a profile reads: its own declaration plus each selector's. The
+ * Firefox disclosure and the content script both need the full set, because a
+ * single gated selector is enough to make a profile read sensitive data.
+ */
+export function dataCategoriesOf(profile: {
+  dataCategories?: DataCategory[];
+  dataSelectors?: Record<string, { dataCategories?: DataCategory[] }>;
+}): DataCategory[] {
+  const categories = new Set<DataCategory>(profile.dataCategories ?? []);
+  for (const selector of Object.values(profile.dataSelectors ?? {})) {
+    for (const category of selector.dataCategories ?? []) {
+      categories.add(category);
+    }
+  }
+
+  return [...categories];
 }
 
 /** One scraped row, with the classification carried through from its selector. */

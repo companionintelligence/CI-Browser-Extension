@@ -62,30 +62,27 @@ WHAT IT BACKS UP
 • Highlights — select text, right-click, "Save highlight to Companion
   Intelligence". Selecting text alone captures nothing; only the menu item
   saves it. Long selections are truncated at 10,000 characters, not rejected.
-• Site profiles — structured records from 13 supported sites. Streaming
+• Site profiles — structured records from 12 supported sites. Streaming
   profiles read viewing history, watch lists, recommendations and profile
   names. News profiles read visible article titles, summaries, authors and
-  dates; one also reads published market quotes. Developer and Q&A profiles
-  read repositories, issues, questions, answers and follows. A travel profile
-  reads trips, wish lists and hosting activity, including earnings. The
-  financial-account profile is described below.
+  dates. Developer and Q&A profiles read repositories, issues, questions,
+  answers and follows. A travel profile reads trips, wish lists and hosting
+  activity, including earnings. WSJ's market quotes are described below.
 
-Streaming, travel and financial-account profiles run only on the relevant
-history, list, trip, hosting, portfolio or order pages. News, developer and
-Q&A profiles run on their supported sites. A profile reads only pages you open.
+Streaming and travel profiles run only on the relevant history, list, trip or
+hosting pages. News, developer and Q&A profiles run on their supported sites.
+A profile reads only pages you open.
 
 FINANCIAL DATA — READ THIS FIRST
-• The Robinhood profile captures portfolio holdings (symbol, company, shares,
-  current price, market value, total return), order history (order type,
-  quantity, execution price, date, status) and your watch list.
-• It is OFF by default. You turn it on yourself, with the "Include financial
-  accounts" checkbox in the popup.
-• The check runs in the page script before any element is read. With the box
-  unticked the extension does not read your brokerage page and discard it — it
-  does not read it at all.
-• One thing that switch does not cover, stated plainly: WSJ's market-quote
-  selector (ticker, price, change) runs as part of ordinary news capture. That
-  is published market data on a news page, not an account of yours.
+• The only financial data the extension reads is WSJ's market quotes: ticker
+  symbol, price and change, on WSJ's markets pages.
+• It is OFF by default. You turn it on yourself, with the "Financial data"
+  switch in Settings.
+• The check runs before the page is read. With the switch off, the extension
+  does not read the markets section at all. Your WSJ articles are read either
+  way.
+• The quotes are published market data, not an account of yours. They are
+  gated because the app stores list them as financial information.
 
 WHERE YOUR DATA GOES
 • Captured browsing data goes to the Companion Memory server you choose or run.
@@ -117,14 +114,14 @@ SIGN-IN AND SETUP
 
 WHAT IS ON BY DEFAULT
 • History capture: on.
-• Bookmarks, downloads, background auto-sync and financial-account capture: off
+• Bookmarks, downloads, background auto-sync and financial data (WSJ market quotes): off
   until you turn them on.
 
 WHAT IT DOES NOT COLLECT
 • No passwords, form contents or payment fields.
 • No email addresses, plan or billing details from the sites you visit.
 • No cookies, from any site.
-• Outside the 13 site profiles, no page text and no page HTML. One small script
+• Outside the 12 site profiles, no page text and no page HTML. One small script
   does run on every site you visit; it reports scroll depth and the page's meta
   description when asked, and stores nothing.
 • Nothing from browser-internal pages — chrome://, about:, file://, data:,
@@ -134,7 +131,7 @@ WHAT IT DOES NOT COLLECT
 
 CONTROLS
 • Independent switches for history, bookmarks, downloads, background auto-sync,
-  and "Include financial accounts".
+  and "Financial data".
 • Ignore lists — add a hostname to exclude a site, or a full URL to exclude one
   page. The rules are applied at the upload step, so they cover every kind of
   capture: page visits, history backfill, site profiles, bookmarks, downloads
@@ -212,7 +209,7 @@ request.
 | Host access — `*.companionintelligence.com`, `*.companionintel.com`, `*.ci.computer` | Reach the user's Companion Portal (sign-in, server discovery) and their Memory server (uploads). |
 | Optional host access — `https://*/*`, `http://127.0.0.1/*`, `http://[::1]/*`, `http://localhost/*` | The user's own Memory server can be anywhere they run it: their own domain, a private network name, or this computer. Nothing is granted at install. When the user picks a self-hosted Memory from their account, or types a Memory address, the popup requests that one origin from their click, to upload their data there. The broad `https://*/*` pattern is only the set those single-origin requests are drawn from. |
 | Host access — `<all_urls>` content script | A lightweight script reports scroll depth and the page `<meta name="description">` when the extension asks. It stores nothing and does not read page text or HTML. Highlight capture is handled by the background script from the context-menu event, not by this script. |
-| Host access — 14 site-profile match patterns | The supported-site profiles listed in the description. Each runs only on its own domain. |
+| Host access — 13 site-profile match patterns | The supported-site profiles listed in the description. Each runs only on its own domain. |
 
 **Data-use disclosures (Chrome privacy tab)** — map the applicable categories
 and explain error reporting separately:
@@ -222,7 +219,7 @@ and explain error reporting separately:
 | Web history | Page visits, titles, visit times. |
 | User activity | Bookmarks, downloads, scroll depth. |
 | Website content | Saved highlights, page meta descriptions, structured items from site profiles. |
-| **Financial and payment information** | The Robinhood profile's holdings and order history, and WSJ market quotes. Required even though the Robinhood profile is opt-in — the capability ships. |
+| **Financial and payment information** | WSJ market quotes (symbol, price, change), read only once the user turns on Financial data in Settings. Declared because the capability ships. |
 | Personally identifiable information | Account name and email used for Portal sign-in, and a generated device descriptor used to label records on the user's server. |
 | Authentication information | Portal tokens and an optional Memory capture key stored by the extension to authenticate uploads. |
 | Separate error-report disclosure | The extension's own error details go to Lifescope's error-tracking service when Send error reports is enabled; no captured browsing content is included. |
@@ -248,8 +245,8 @@ intentionally **not minified** (`wxt.config.ts` → `vite.build.minify: false`).
 
 **Data collection (declared in the manifest, prompted at install):**
 - Required: `bookmarksInfo`, `websiteActivity`, `websiteContent`, `browsingActivity`
-- Optional: `financialAndPaymentInfo` — declared optional because the Robinhood
-  profile does not run until the user enables "Include financial accounts",
+- Optional: `financialAndPaymentInfo` — declared optional because the WSJ
+  market-quote selector does not run until the user turns on "Financial data",
   which matches Firefox's separate opt-in consent for optional categories.
 
 **Permission justifications:** same table as Chrome above.
@@ -284,8 +281,8 @@ Xcode container project (not in this repo; see `PUBLISHING.md`).
 - `NSPrivacyTracking` = `false`
 - `NSPrivacyTrackingDomains` = [] (no cross-user tracking)
 - `NSPrivacyCollectedDataTypes` = Browsing History, User Content (highlights and
-  site-profile items), **Financial Info** (Robinhood holdings/orders, WSJ
-  quotes) — collected, not linked to identity for tracking, not used for tracking
+  site-profile items), **Financial Info** (WSJ market quotes, while Financial data
+  is on) — collected, not linked to identity for tracking, not used for tracking
 - `NSPrivacyAccessedAPITypes` = declare reasons for any required-reason APIs used
   by the wrapper (e.g. UserDefaults `CA92.1`)
 

@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Financial data is off until you turn it on.** WSJ's market quotes (symbol,
+  price and change) are read only after you switch on **Financial data** in
+  Settings. WSJ articles are read as before. Firefox builds declare financial
+  data as an optional category, as the store listings do.
+- **Docs and store copy match the shipped sites.** Twelve sites ship, with 13
+  match patterns. The Robinhood profile is gone, so its financial-account
+  wording is removed from the privacy policy and the store listing.
+
+### Fixed
+- The one-off history re-sync flag is cleared even when that sync fails, so it
+  cannot be left behind.
+- A scrape that finds nothing logs how many containers matched, never page
+  content.
+
 ## [1.7.0] - 2026-12-21
 
 ### Added

@@ -120,7 +120,7 @@ function screenshot({ idx, headline, sub, state, callouts = [] }) {
   const scale = state === "ignored" ? 0.92 : 1.0;
   s += framedPopup(state, 800, 120, scale, `ss${idx}`);
   // footer
-  s += tx(64, 752, "Self-hosted · Open data · No third-party servers", { size: 16, fill: T.faint });
+  s += tx(64, 752, "Self-hosted · Open data · Captures go only to your Memory", { size: 16, fill: T.faint });
   s += `</svg>`;
   return s;
 }
@@ -192,7 +192,7 @@ const shots = [
   { idx: 2, state: "loggedIn", headline: "History, bookmarks\n& downloads.", sub: "Choose exactly what gets captured.", callouts: ["Auto-sync in the background", "Toggle each data type", "Offline captures retry automatically"] },
   { idx: 3, state: "ignored", headline: "Private stays\nprivate.", sub: "Ignore lists exclude sites and pages you choose.", callouts: ["Ignore whole sites", "Ignore individual pages", "Add the current tab in one click"] },
   { idx: 4, state: "loggedOut", headline: "One sign-in.\nNothing to copy.", sub: "Sign in with your Companion account and it finds your Memory.", callouts: ["No API keys to paste", "Your server is discovered for you", "Chrome · Firefox · Safari"] },
-  { idx: 5, state: "loggedIn", headline: "Recover what\nservices forget.", sub: "Site profiles save what you watched, read, and booked.", callouts: ["Netflix, Disney+, Max & more", "GitHub activity and articles read", "Financial capture is off by default"] },
+  { idx: 5, state: "loggedIn", headline: "Recover what\nservices forget.", sub: "Site profiles save what you watched, read, and booked.", callouts: ["Netflix, Disney+, Max & more", "GitHub activity and articles read", "Financial data is off by default"] },
 ];
 // screenshots need multi-line headline handling
 function screenshotMulti(opts) {
@@ -212,7 +212,7 @@ function screenshotMulti(opts) {
   for (const c of opts.callouts) { s += checkRow(70, hy, c, { size: 20 }); hy += 50; }
   const fit = popupFrameFit(opts.state);
   s += framedPopup(opts.state, fit.x, fit.y, fit.scale, `ss${opts.idx}`);
-  s += tx(64, 756, "Self-hosted · Open data · No third-party servers", { size: 16, fill: T.faint });
+  s += tx(64, 756, "Self-hosted · Open data · Captures go only to your Memory", { size: 16, fill: T.faint });
   s += `</svg>`;
   return s;
 }

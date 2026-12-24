@@ -6,7 +6,11 @@
  * exception is the consent type, which is a plain map and imports no API.
  */
 
-import { mayRunProfile, type ScrapeConsent } from "@/lib/scrapeSettings";
+import {
+  mayRunProfile,
+  mayRunSelector,
+  type ScrapeConsent,
+} from "@/lib/scrapeSettings";
 import { profileForDomain } from "./profiles";
 import type {
   Money,
@@ -547,7 +551,8 @@ function occurredAtOf(
  * Run one profile over `document`, with a per-selector account of what
  * happened. Pure, so a profile under test needs no registry entry.
  *
- * Nothing runs unless `consent` grants every category the profile declares. The
+ * Nothing runs unless `consent` grants every category the profile declares, and
+ * each selector runs only once the categories it declares are granted too. The
  * check is here as well as in the content script, so a future caller cannot read
  * gated data by forgetting it.
  */
@@ -565,6 +570,12 @@ export function extractProfile(
   const diagnostics: SelectorDiagnostic[] = [];
 
   for (const [selector, config] of Object.entries(profile.dataSelectors)) {
+    // A held-back selector is not read at all, so it leaves no diagnostic either:
+    // a count of matches would say the page had been looked at.
+    if (!mayRunSelector(config, consent)) {
+      continue;
+    }
+
     const run = isJsonSelector(config)
       ? runJsonSelector(document, config)
       : runDomSelector(document, config, url);
