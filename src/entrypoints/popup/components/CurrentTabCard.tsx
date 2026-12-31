@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 import { Badge, Button, DropdownMenu, Tooltip, useToast } from "@ci/shadcn";
-import { EllipsisVertical, EyeOff } from "@ci/shadcn/icons";
+import { EllipsisVertical, EyeOff, Globe } from "@ci/shadcn/icons";
 import {
   addSiteBlacklist,
   removeSiteBlacklist,
@@ -131,11 +131,11 @@ export function CurrentTabCard() {
   };
 
   return (
-    <SectionCard kicker={copy.home.kickerSite}>
+    <SectionCard icon={Globe} kicker={copy.home.kickerSite}>
       <div className="flex min-w-0 items-center gap-2">
         <StatusDot tone={tone} />
         <span
-          className="min-w-0 truncate text-sm font-medium"
+          className="min-w-0 flex-1 text-sm font-medium wrap-anywhere"
           title={tabUrl ?? undefined}
         >
           {capturable ? hostname : copy.site.cantCaptureTitle}
@@ -150,7 +150,6 @@ export function CurrentTabCard() {
             </Tooltip.Content>
           </Tooltip>
         )}
-        <span className="flex-1" />
         {capturable && ignored && (
           <Button variant="outline" size="sm" onClick={stopIgnoring}>
             {copy.site.stopIgnoring}

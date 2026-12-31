@@ -1,13 +1,17 @@
 import type { ReactNode } from "react";
 import { cn } from "@ci/shadcn";
+import type { LucideIcon } from "@ci/shadcn/icons";
+import { SectionTitle } from "./SectionRule";
 
-/** Home-screen card: kicker header row + content, on the card surface. */
+/** Shared surface with an optional title and action. */
 export function SectionCard({
+  icon,
   kicker,
   kickerRight,
   children,
   className,
 }: {
+  icon?: LucideIcon;
   kicker?: string;
   kickerRight?: ReactNode;
   children: ReactNode;
@@ -15,13 +19,14 @@ export function SectionCard({
 }) {
   return (
     <section
-      className={cn("rounded-lg border bg-card p-3 shadow-sm", className)}
+      className={cn(
+        "rounded-lg border border-border bg-card p-ci-panel-padding text-card-foreground shadow-sm",
+        className,
+      )}
     >
       {kicker && (
         <header className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="text-xxs font-bold tracking-[0.11em] text-muted-foreground uppercase">
-            {kicker}
-          </h2>
+          <SectionTitle label={kicker} icon={icon} />
           {kickerRight}
         </header>
       )}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Spinner } from "@ci/shadcn";
-import { ExternalLink } from "@ci/shadcn/icons";
+import { ExternalLink, Database } from "@ci/shadcn/icons";
 import { copy } from "../copy";
 import { hostFromUrl } from "../lib/formatters";
 import { friendlyError } from "../lib/friendlyErrors";
@@ -32,13 +32,13 @@ export function MemoryStatusCard({ authError }: { authError: string | null }) {
   };
 
   return (
-    <SectionCard kicker={copy.home.kickerMemory}>
+    <SectionCard icon={Database} kicker={copy.home.kickerMemory}>
       <button
         type="button"
         onClick={() => window.open(serverURL, "_blank")}
         aria-label={copy.home.openMemory}
         title={serverURL}
-        className="popup-hit-area flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-left hover:opacity-80 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="popup-hit flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-left hover:opacity-80 focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <StatusDot tone={tone} pulse={tone === "warn"} />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">

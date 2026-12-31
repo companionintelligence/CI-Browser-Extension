@@ -4,8 +4,8 @@ import { ThemeProvider } from "next-themes";
 import App from "./App.tsx";
 import { LoadingScreen } from "./screens/LoadingScreen";
 import { initPlatform } from "./lib/platform";
-import "./style.css";
 import "@/theme.css";
+import "./style.css";
 // Self-hosted Manrope (bundled by Vite → MV3 CSP-safe, no CDN/Google Fonts).
 // Weights match the CI canonical stack: 400 / 500 / 600 / 700.
 import "@fontsource/manrope/400.css";

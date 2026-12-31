@@ -1,3 +1,4 @@
+import { lightTokens } from "@companionintelligence/tokens";
 import { getQueuedCaptures } from "@/lib/captureQueue";
 
 /**
@@ -6,9 +7,8 @@ import { getQueuedCaptures } from "@/lib/captureQueue";
  * itself) so callers just fire-and-forget it after anything that could change
  * auth or queue state.
  *
- * The badge API takes literal colors, not CSS variables — these are the
- * tokens' destructive (#ee3533) and phthalo (#0a6358) hexes, the only raw hex
- * in the extension outside CSS.
+ * Browser toolbar badges need literal colors outside the popup DOM. Use the
+ * common light palette for contrast with the browser's default white text.
  */
 export async function updateActionBadge(): Promise<void> {
   // MV3 exposes browser.action, MV2 (Firefox/Safari) browser.browserAction.
@@ -27,7 +27,9 @@ export async function updateActionBadge(): Promise<void> {
     const signedIn = !!stored.oidcTokens;
 
     if (authError) {
-      await action.setBadgeBackgroundColor({ color: "#ee3533" });
+      await action.setBadgeBackgroundColor({
+        color: lightTokens.destructive.hex,
+      });
       await action.setBadgeText({ text: "!" });
 
       return;
@@ -36,7 +38,9 @@ export async function updateActionBadge(): Promise<void> {
     if (signedIn) {
       const queued = (await getQueuedCaptures()).length;
       if (queued > 0) {
-        await action.setBadgeBackgroundColor({ color: "#0a6358" });
+        await action.setBadgeBackgroundColor({
+          color: lightTokens.primary.hex,
+        });
         await action.setBadgeText({
           text: queued > 99 ? "99+" : String(queued),
         });

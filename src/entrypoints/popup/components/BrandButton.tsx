@@ -4,7 +4,7 @@ import { Button, LoadingButton, cn } from "@ci/shadcn";
 type ButtonProps = React.ComponentProps<typeof Button>;
 
 /**
- * The gradient CTA (`.btn-brand`, tokens-only). Rule: at most ONE per screen —
+ * Primary action. At most one per screen —
  * Welcome "Sign in", Connect "Open CI-Portal" (or "Check again" after an
  * error), Connected "Got it", Home "Sync now".
  */
@@ -19,7 +19,7 @@ export function BrandButton({
       <LoadingButton
         loading={loading}
         {...props}
-        className={cn("btn-brand", className)}
+        className={cn("popup-hit", className)}
       >
         {children}
       </LoadingButton>
@@ -27,7 +27,7 @@ export function BrandButton({
   }
 
   return (
-    <Button {...props} className={cn("btn-brand", className)}>
+    <Button {...props} className={cn("popup-hit", className)}>
       {children}
     </Button>
   );
