@@ -9,15 +9,6 @@
 
 @source "../packages/shadcn";
 
-/* Keep the popup aligned with CI-Common while 1.8 lacks sizing aliases. */
-@theme inline {
-  --spacing-ci-icon-size: var(--ci-icon-size, 1rem);
-  --spacing-ci-icon-size-lg: var(--ci-icon-size-lg, 1.25rem);
-  --spacing-ci-icon-gap: var(--ci-icon-gap, 0.5rem);
-  --spacing-ci-panel-padding: var(--ci-panel-padding, 1rem);
-  --spacing-ci-section-gap: var(--ci-section-gap, 1rem);
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
