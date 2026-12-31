@@ -20,12 +20,12 @@ import { RouterProvider } from "../routes";
 import { ConnectScreen } from "./ConnectScreen";
 import { ConnectedScreen } from "./ConnectedScreen";
 import { MemoryAddressScreen } from "./MemoryAddressScreen";
+import { SettingsScreen } from "./SettingsScreen";
 import { WelcomeScreen } from "./WelcomeScreen";
 
 // The build-time telemetry env reads import.meta, which this Jest setup cannot
 // parse; the screens only need it to decide whether to show the disclosure.
 jest.mock("@/lib/telemetry/buildEnv", () => ({ BUILD_TELEMETRY_ENV: {} }));
-jest.mock("@/assets/logo.png", () => "logo.png");
 // @ci/shadcn re-exports every component, including one built on an ESM-only
 // panel library that Jest cannot parse. No first-run screen uses it.
 jest.mock("react-resizable-panels", () => ({}));
@@ -217,6 +217,35 @@ describe("Welcome", () => {
       screen.getByRole("button", { name: copy.welcome.hideDetails }),
     );
     expect(screen.queryByText("HTTP 502 Bad Gateway")).toBeNull();
+  });
+});
+
+describe("Signed-out settings", () => {
+  it("announces the Memory disclosure, labels the theme picker and links address errors", async () => {
+    renderWithStore(
+      <SettingsScreen
+        auth={{ signOut: jest.fn(), switchAccount: jest.fn() }}
+      />,
+      { accessToken: null, serverURL: "" },
+    );
+    const disclosure = screen.getByRole("button", { expanded: false });
+    expect(screen.queryByLabelText(copy.manual.label)).toBeNull();
+    expect(
+      screen.getByRole("group", { name: copy.settings.kickerAppearance }),
+    ).toBeTruthy();
+    fireEvent.click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    const field = screen.getByLabelText(copy.manual.label);
+    fireEvent.change(field, { target: { value: "https://" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(
+      screen.getByText(copy.manual.invalid).id,
+    );
+    fireEvent.click(disclosure);
+    await waitFor(() =>
+      expect(screen.queryByLabelText(copy.manual.label)).toBeNull(),
+    );
   });
 });
 

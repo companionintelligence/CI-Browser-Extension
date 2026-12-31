@@ -50,7 +50,11 @@ export function SyncNowCard({ queued }: { queued: number }) {
     ) : undefined;
 
   return (
-    <SectionCard kicker={copy.home.kickerSync} kickerRight={queuePill}>
+    <SectionCard
+      icon={RefreshCw}
+      kicker={copy.home.kickerSync}
+      kickerRight={queuePill}
+    >
       {HISTORY_API_AVAILABLE ? (
         <div className="flex gap-2">
           <Select
@@ -135,15 +139,15 @@ export function SyncNowCard({ queued }: { queued: number }) {
           <button
             type="button"
             onClick={() => push("settings")}
-            className="popup-hit-area flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="popup-hit flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-left text-xs text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {autoSyncEnabled ? (
               <>
                 <StatusDot tone="ok" className="size-1.5" />
-                <span className="truncate">{copy.sync.autoOn}</span>
+                <span className="text-pretty">{copy.sync.autoOn}</span>
               </>
             ) : (
-              <span className="truncate underline underline-offset-2">
+              <span className="underline underline-offset-2">
                 {copy.sync.autoOff}
               </span>
             )}

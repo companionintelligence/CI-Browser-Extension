@@ -4,10 +4,11 @@ import {
   Bookmark,
   Clock3,
   LogIn,
+  Server,
   Settings,
   ShieldCheck,
+  UserPlus,
 } from "@ci/shadcn/icons";
-import logo from "@/assets/logo.png";
 import { shouldUseTabAuthFlow } from "@/services/oidcAuth";
 import { hasBookmarksApi, hasDownloadsApi } from "@/lib/browserCapabilities";
 import { isErrorReportingEnabled } from "@/lib/telemetry/userSetting";
@@ -19,6 +20,7 @@ import { ERROR_REPORTING_COMPILED_IN } from "../lib/errorReporting";
 import { PopupShell } from "../components/PopupShell";
 import { BrandButton } from "../components/BrandButton";
 import { Banner } from "../components/Banner";
+import { SectionCard } from "../components/SectionCard";
 import { StepDots } from "../components/StepDots";
 
 const BOOKMARKS_BULLET = hasBookmarksApi() || hasDownloadsApi();
@@ -78,27 +80,24 @@ export function WelcomeScreen({
               aria-label={copy.welcome.privacyLink}
               onClick={() => push("settings")}
             >
-              <Settings className="size-4" strokeWidth={1.75} />
+              <Settings
+                aria-hidden="true"
+                className="size-ci-icon-size-lg"
+                strokeWidth={1.75}
+              />
             </Button>
           </Tooltip.Trigger>
           <Tooltip.Content>{copy.welcome.privacyLink}</Tooltip.Content>
         </Tooltip>
       }
-      bodyClassName="flex min-h-[360px] flex-col items-center justify-center gap-3 px-4 text-center"
+      bodyClassName="flex min-h-[360px] flex-col items-center justify-center-safe text-center"
     >
-      <img
-        src={logo}
-        alt=""
-        className="size-14 rounded-xl shadow-sm"
-        draggable={false}
-      />
-
       {authorizing ? (
         <>
-          <h2 className="text-lg leading-tight font-semibold">
+          <h2 className="text-xl leading-snug font-bold text-balance">
             {copy.auth.finishing}
           </h2>
-          <p className="popup-copy text-sm text-muted-foreground">
+          <p className="popup-copy-wide text-sm text-balance text-muted-foreground">
             {shouldUseTabAuthFlow()
               ? copy.auth.helperSafari
               : copy.auth.helperWindow}
@@ -117,38 +116,43 @@ export function WelcomeScreen({
         </>
       ) : (
         <>
-          <h2 className="text-lg leading-tight font-semibold">
+          <h2 className="text-xl leading-snug font-bold text-balance">
             {copy.welcome.headline}
           </h2>
-          <p className="popup-copy text-sm text-muted-foreground">
+          <p className="popup-copy-wide text-sm text-balance text-muted-foreground">
             {copy.welcome.body}
           </p>
 
-          <ul className="popup-copy mt-1 w-full space-y-2 text-left">
-            <li className="flex items-start gap-2.5 text-xs text-muted-foreground">
-              <Clock3
-                className="mt-px size-4 shrink-0 text-primary"
-                strokeWidth={1.75}
-              />
-              {copy.welcome.bulletPages}
-            </li>
-            {BOOKMARKS_BULLET && (
-              <li className="flex items-start gap-2.5 text-xs text-muted-foreground">
-                <Bookmark
-                  className="mt-px size-4 shrink-0 text-primary"
+          <SectionCard className="w-full text-left">
+            <ul className="space-y-3 text-sm">
+              <li className="flex items-start gap-ci-icon-gap">
+                <Clock3
+                  aria-hidden="true"
+                  className="mt-0.5 size-ci-icon-size shrink-0 text-primary"
                   strokeWidth={1.75}
                 />
-                {copy.welcome.bulletBookmarks}
+                {copy.welcome.bulletPages}
               </li>
-            )}
-            <li className="flex items-start gap-2.5 text-xs text-muted-foreground">
-              <ShieldCheck
-                className="mt-px size-4 shrink-0 text-primary"
-                strokeWidth={1.75}
-              />
-              {copy.welcome.bulletPrivacy}
-            </li>
-          </ul>
+              {BOOKMARKS_BULLET && (
+                <li className="flex items-start gap-ci-icon-gap">
+                  <Bookmark
+                    aria-hidden="true"
+                    className="mt-0.5 size-ci-icon-size shrink-0 text-primary"
+                    strokeWidth={1.75}
+                  />
+                  {copy.welcome.bulletBookmarks}
+                </li>
+              )}
+              <li className="flex items-start gap-ci-icon-gap">
+                <ShieldCheck
+                  aria-hidden="true"
+                  className="mt-0.5 size-ci-icon-size shrink-0 text-primary"
+                  strokeWidth={1.75}
+                />
+                {copy.welcome.bulletPrivacy}
+              </li>
+            </ul>
+          </SectionCard>
 
           <p className="popup-copy-wide text-xs text-muted-foreground">
             {copy.welcome.needs}
@@ -184,26 +188,30 @@ export function WelcomeScreen({
           )}
 
           <BrandButton className="h-10 w-full" onClick={onAuthorize}>
-            <LogIn className="size-4" strokeWidth={1.75} />
+            <LogIn
+              aria-hidden="true"
+              className="size-ci-icon-size"
+              strokeWidth={1.75}
+            />
             {authError ? copy.welcome.ctaRetry : copy.welcome.cta}
           </BrandButton>
           <p className="text-xs text-muted-foreground">{copy.welcome.helper}</p>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-1">
+          <div className="grid w-full gap-2">
             <Button
-              variant="link"
-              size="sm"
-              className="popup-hit px-2 text-xs text-muted-foreground"
+              variant="outline"
+              className="popup-hit"
               onClick={() => window.open(portalUrl, "_blank")}
             >
+              <UserPlus aria-hidden="true" strokeWidth={1.75} />
               {copy.welcome.createAccount}
             </Button>
             <Button
-              variant="link"
-              size="sm"
-              className="popup-hit px-2 text-xs text-muted-foreground"
+              variant="outline"
+              className="popup-hit"
               onClick={() => push("memory")}
             >
+              <Server aria-hidden="true" strokeWidth={1.75} />
               {copy.memoryAddress.ownMemory}
             </Button>
           </div>

@@ -1,4 +1,5 @@
 import { Skeleton } from "@ci/shadcn";
+import { SectionCard } from "../components/SectionCard";
 
 /**
  * Rendered immediately by main.tsx — before the proxy store even connects —
@@ -8,32 +9,32 @@ import { Skeleton } from "@ci/shadcn";
 export function LoadingScreen() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-        <Skeleton className="ml-1 size-5 rounded-sm" />
+      <div className="flex h-14 shrink-0 items-center gap-ci-icon-gap border-b bg-card px-ci-panel-padding">
+        <Skeleton className="size-7 rounded-full" />
         <Skeleton className="h-4 w-32" />
       </div>
-      <div className="min-h-[360px] space-y-3 p-3">
-        <div className="flex items-center gap-2 px-1">
+      <div className="min-h-[360px] space-y-ci-section-gap p-ci-panel-padding">
+        <div className="flex items-center gap-ci-icon-gap">
           <Skeleton className="size-2 rounded-full" />
           <Skeleton className="h-4 w-40" />
         </div>
-        <div className="space-y-2 rounded-lg border bg-card p-3 shadow-sm">
+        <SectionCard className="space-y-2">
           <Skeleton className="h-2.5 w-16" />
           <Skeleton className="h-4 w-52" />
           <Skeleton className="h-3 w-36" />
-        </div>
-        <div className="space-y-2 rounded-lg border bg-card p-3 shadow-sm">
+        </SectionCard>
+        <SectionCard className="space-y-2">
           <Skeleton className="h-2.5 w-16" />
           <Skeleton className="h-4 w-44" />
           <Skeleton className="h-3 w-28" />
-        </div>
-        <div className="space-y-2 rounded-lg border bg-card p-3 shadow-sm">
+        </SectionCard>
+        <SectionCard className="space-y-2">
           <Skeleton className="h-2.5 w-10" />
           <div className="flex gap-2">
             <Skeleton className="h-9 w-[120px]" />
             <Skeleton className="h-9 flex-1" />
           </div>
-        </div>
+        </SectionCard>
       </div>
     </div>
   );

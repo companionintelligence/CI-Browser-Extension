@@ -11,21 +11,8 @@
  * portals to `document.body` — Select, Popover, Dialog) position against the
  * viewport, and a scrolling document slides the panel out from under them.
  *
- * The aurora wash is the platform's signature body treatment (Hub and Memory
- * both paint it); `background-attachment: fixed` is deliberately absent — it
- * repaints badly inside popup panels.
- */
-/*
- * The tokens package sets a 17px root for full-page web apps (Hub, Memory).
- * A 350px browser-action panel is not that surface: at 17px every rem-derived
- * size — type, icon boxes (size-4), control heights (h-9/h-10), spacing —
- * renders 13-30% larger than the popup was designed at, which is what made
- * controls look oversized against the mockups.
- *
- * 15px reproduces the design's metrics almost exactly: size-4 → 15px icons,
- * h-9 → 34px buttons, h-10 → 38px, text-sm → 13.1px body, text-xs → 11.3px,
- * text-xxs → 9.4px kickers. Scoped to the popup document, so no other surface
- * is affected.
+ * Rem sizing follows the compact popup viewport. The shared font and
+ * component metrics still apply.
  */
 html {
   font-size: 15px;
@@ -37,11 +24,13 @@ body {
   overflow: hidden;
 }
 
-body {
+/* Chromium injects an unlayered browser font on extension documents.
+   Keep body copy and form controls on the same token as the headings. */
+html body {
   width: 350px;
-  background-color: var(--background);
-  background-image: var(--gradient-aurora);
-  background-repeat: no-repeat;
+  min-height: 0;
+  font-family: var(--font-sans);
+  font-size: 1rem;
 }
 
 #root {
@@ -58,7 +47,8 @@ html.popup-mobile body {
 }
 
 html.popup-mobile #root {
-  max-height: none;
+  /* Keep taller settings screens scrollable inside the visible sheet. */
+  max-height: 100dvh;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -108,7 +98,6 @@ html.popup-mobile button.size-8 {
   height: 44px;
 }
 
-html.popup-mobile .btn-brand,
 html.popup-mobile [data-slot="select-trigger"],
 html.popup-mobile .popup-hit {
   min-height: 44px;

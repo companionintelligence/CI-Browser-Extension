@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Field, Input } from "@ci/shadcn";
+import { Check, Save } from "@ci/shadcn/icons";
 import { checkTypedAddress } from "@/lib/memoryAddress";
 import { isSignedIn } from "@/services/selfHostedMemory";
 import { parseUrl } from "@/utils";
@@ -7,6 +7,8 @@ import { copy } from "../copy";
 import { useRouter } from "../routes";
 import { useCiState } from "../hooks/useCiState";
 import { useConnectMemory } from "../hooks/useConnectMemory";
+import { MemoryAddressField } from "../components/MemoryAddressField";
+import { SectionCard } from "../components/SectionCard";
 import { PopupShell } from "../components/PopupShell";
 import { BrandButton } from "../components/BrandButton";
 import { Banner } from "../components/Banner";
@@ -62,36 +64,20 @@ export function MemoryAddressScreen() {
         {signedIn ? copy.memoryAddress.lead : copy.memoryAddress.leadSignIn}
       </p>
 
-      <Field>
-        <Field.Label htmlFor="memory-address" className="text-sm">
-          {copy.manual.label}
-        </Field.Label>
-        <Input
+      <SectionCard>
+        <MemoryAddressField
           id="memory-address"
-          inputMode="url"
           value={draft}
-          onChange={(e) => {
-            setDraft(e.target.value);
+          invalid={invalid}
+          helper={copy.manual.helper}
+          onChange={(address) => {
+            setDraft(address);
             setSavedAddress(null);
             setDeniedHost(null);
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              save();
-            }
-          }}
-          className="popup-hit"
-          placeholder={copy.manual.placeholder}
-          aria-invalid={invalid || undefined}
+          onSave={save}
         />
-        {invalid ? (
-          <Field.Error className="text-xs">{copy.manual.invalid}</Field.Error>
-        ) : (
-          <Field.Description className="text-xs">
-            {copy.manual.helper}
-          </Field.Description>
-        )}
-      </Field>
+      </SectionCard>
 
       {deniedHost && (
         <Banner tone="warning" className="w-full">
@@ -107,11 +93,13 @@ export function MemoryAddressScreen() {
               : copy.memoryAddress.savedSignIn}
           </Banner>
           <BrandButton className="w-full" onClick={pop}>
+            <Check aria-hidden="true" strokeWidth={1.75} />
             {copy.memoryAddress.done}
           </BrandButton>
         </>
       ) : (
         <BrandButton className="w-full" onClick={save}>
+          <Save aria-hidden="true" strokeWidth={1.75} />
           {copy.settings.saveAddress}
         </BrandButton>
       )}

@@ -35,7 +35,7 @@ export function PopupShell({
         />
         <main
           className={cn(
-            "min-h-0 flex-1 space-y-3 overflow-y-auto p-3",
+            "min-h-0 flex-1 space-y-ci-section-gap overflow-y-auto p-ci-panel-padding",
             "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200",
             back && "motion-safe:slide-in-from-right-4",
             bodyClassName,
@@ -44,7 +44,9 @@ export function PopupShell({
           {children}
         </main>
         {footer && (
-          <footer className="shrink-0 border-t px-3 py-2">{footer}</footer>
+          <footer className="shrink-0 border-t bg-card px-ci-panel-padding py-2">
+            {footer}
+          </footer>
         )}
         <Toaster position="bottom-center" duration={2500} />
       </div>

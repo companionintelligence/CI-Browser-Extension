@@ -11,7 +11,7 @@ export function StepDots({ step }: { step: 1 | 2 | 3 }) {
             "h-1.5 rounded-full transition-all",
             n < step && "w-1.5 bg-primary/60",
             n === step && "w-4 bg-primary",
-            n > step && "w-1.5 bg-border",
+            n > step && "w-1.5 bg-muted-foreground/35",
           )}
         />
       ))}

@@ -1,19 +1,13 @@
-/*
- * CI browser extension styles.
- *
- * Canonical design tokens from @companionintelligence/tokens v0.3
- * (phthalo-mist palette, Manrope). Extension-only: texture-surface,
- * PWA standalone utilities, heading weight 600, .btn-brand.
- */
 @import "tailwindcss";
 @import "@@/node_modules/tw-animate-css/dist/tw-animate.css";
+
+@import "@companionintelligence/tokens/globals.css";
+@import "@companionintelligence/tokens/colorways.css";
 
 @plugin "@tailwindcss/typography";
 @config "../tailwind.config.mjs";
 
 @source "../packages/shadcn";
-
-@import "@companionintelligence/tokens/globals.css";
 
 @layer base {
   * {
@@ -34,29 +28,6 @@
     font-weight: 600;
     line-height: 1.2;
   }
-}
-
-/*
- * The one gradient CTA (max one per screen). Colors come from the tokens'
- * branded-button recipe so both themes keep the light-on-phthalo treatment —
- * --primary-foreground would flip to navy in dark mode and break it.
- */
-.btn-brand {
-  background-color: var(--phthalo);
-  background-image: var(--gradient-button);
-  color: var(--ci-button-foreground);
-  border: 1px solid var(--ci-button-border);
-  box-shadow: var(--ci-button-shadow);
-}
-
-.btn-brand:hover {
-  background-image: linear-gradient(135deg, var(--phthalo-hover), var(--phthalo));
-  box-shadow: var(--ci-button-shadow-hover);
-}
-
-.btn-brand:disabled {
-  opacity: 0.6;
-  box-shadow: none;
 }
 
 .texture-surface {

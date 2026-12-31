@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { useToast } from "@ci/shadcn";
-import "@/theme.css";
 import { NO_MEMORY_HINT } from "@/services/portalApps";
 import { isSignedIn } from "@/services/selfHostedMemory";
 import { copy } from "./copy";

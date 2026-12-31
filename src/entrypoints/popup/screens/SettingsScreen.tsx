@@ -4,19 +4,25 @@ import { useTheme } from "next-themes";
 import {
   Badge,
   Button,
-  Field,
-  Input,
   LoadingButton,
   ToggleGroup,
   useToast,
 } from "@ci/shadcn";
 import {
+  Archive,
   ArrowRightLeft,
+  CircleUserRound,
   Database,
   EyeOff,
   LogOut,
   Monitor,
   Moon,
+  Palette,
+  RefreshCw,
+  Save,
+  Search,
+  Server,
+  ShieldCheck,
   Sun,
 } from "@ci/shadcn/icons";
 import {
@@ -57,6 +63,8 @@ import { useCiState } from "../hooks/useCiState";
 import { useDiscovery } from "../hooks/useDiscovery";
 import { useConnectMemory } from "../hooks/useConnectMemory";
 import type { useAuth } from "../hooks/useAuth";
+import { MemoryAddressField } from "../components/MemoryAddressField";
+import { SectionCard } from "../components/SectionCard";
 import { PopupShell } from "../components/PopupShell";
 import { SectionRule } from "../components/SectionRule";
 import { SettingRow } from "../components/SettingRow";
@@ -127,7 +135,7 @@ function ThemeSection() {
 
   return (
     <>
-      <SectionRule label={copy.settings.kickerAppearance} />
+      <SectionRule icon={Palette} label={copy.settings.kickerAppearance} />
       <ToggleGroup
         type="single"
         value={theme ?? "system"}
@@ -136,27 +144,40 @@ function ThemeSection() {
             setTheme(value);
           }
         }}
-        className="w-full"
+        aria-label={copy.settings.kickerAppearance}
+        className="w-full gap-1 rounded-lg border border-border bg-card p-1 shadow-sm"
       >
         <ToggleGroup.Item
           value="light"
-          className="h-8 flex-1 gap-1.5 text-xs popup-hit"
+          className="flex-1 gap-ci-icon-gap rounded-md text-sm popup-hit"
         >
-          <Sun className="size-4" strokeWidth={1.75} />
+          <Sun
+            aria-hidden="true"
+            className="size-ci-icon-size"
+            strokeWidth={1.75}
+          />
           {copy.settings.themeLight}
         </ToggleGroup.Item>
         <ToggleGroup.Item
           value="dark"
-          className="h-8 flex-1 gap-1.5 text-xs popup-hit"
+          className="flex-1 gap-ci-icon-gap rounded-md text-sm popup-hit"
         >
-          <Moon className="size-4" strokeWidth={1.75} />
+          <Moon
+            aria-hidden="true"
+            className="size-ci-icon-size"
+            strokeWidth={1.75}
+          />
           {copy.settings.themeDark}
         </ToggleGroup.Item>
         <ToggleGroup.Item
           value="system"
-          className="h-8 flex-1 gap-1.5 text-xs popup-hit"
+          className="flex-1 gap-ci-icon-gap rounded-md text-sm popup-hit"
         >
-          <Monitor className="size-4" strokeWidth={1.75} />
+          <Monitor
+            aria-hidden="true"
+            className="size-ci-icon-size"
+            strokeWidth={1.75}
+          />
           {copy.settings.themeSystem}
         </ToggleGroup.Item>
       </ToggleGroup>
@@ -243,12 +264,13 @@ function MemorySection({ canFind }: { canFind: boolean }) {
 
   return (
     <>
-      <SectionRule label={copy.settings.kickerMemory} />
+      <SectionRule icon={Database} label={copy.settings.kickerMemory} />
       {discoveryHint && discoveryHint !== NO_MEMORY_HINT && (
         <Banner tone="warning">{discoveryHint}</Banner>
       )}
       <RowLink
-        icon={Database}
+        icon={Server}
+        expanded={open}
         title={selfHosted ? serverURL : (host ?? copy.settings.memoryNone)}
         titleAttr={serverURL || undefined}
         sub={
@@ -270,36 +292,18 @@ function MemorySection({ canFind }: { canFind: boolean }) {
         onClick={() => setOpen((value) => !value)}
       />
       {open && (
-        <div className="space-y-2 px-2 pb-2">
-          <Field>
-            <Field.Label htmlFor="settings-memory-address" className="text-sm">
-              {copy.manual.label}
-            </Field.Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="settings-memory-address"
-                inputMode="url"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    save();
-                  }
-                }}
-                placeholder={copy.manual.placeholder}
-                aria-invalid={invalid || undefined}
-                className="flex-1 popup-hit"
-              />
-              <Button size="sm" className="h-9 popup-hit" onClick={save}>
-                {copy.settings.saveAddress}
-              </Button>
-            </div>
-            {invalid && (
-              <Field.Error className="text-xs">
-                {copy.manual.invalid}
-              </Field.Error>
-            )}
-          </Field>
+        <SectionCard className="space-y-3">
+          <MemoryAddressField
+            id="settings-memory-address"
+            value={draft}
+            invalid={invalid}
+            onChange={setDraft}
+            onSave={save}
+          />
+          <Button className="w-full popup-hit" onClick={save}>
+            <Save aria-hidden="true" strokeWidth={1.75} />
+            {copy.settings.saveAddress}
+          </Button>
           {deniedHost && (
             <Banner tone="warning">{copy.manual.denied(deniedHost)}</Banner>
           )}
@@ -326,10 +330,11 @@ function MemorySection({ canFind }: { canFind: boolean }) {
               loading={discovering}
               onClick={find}
             >
+              {!discovering && <Search aria-hidden="true" strokeWidth={1.75} />}
               {discovering ? copy.settings.finding : copy.settings.find}
             </LoadingButton>
           )}
-        </div>
+        </SectionCard>
       )}
     </>
   );
@@ -411,7 +416,7 @@ export function SettingsScreen({
   if (signedIn) {
     body = (
       <>
-        <SectionRule label={copy.settings.kickerSaved} />
+        <SectionRule icon={Archive} label={copy.settings.kickerSaved} />
         {HISTORY_API && (
           <SettingRow
             id="history-sync-enabled"
@@ -449,7 +454,7 @@ export function SettingsScreen({
           />
         )}
 
-        <SectionRule label={copy.settings.kickerSync} />
+        <SectionRule icon={RefreshCw} label={copy.settings.kickerSync} />
         {HISTORY_API ? (
           <SettingRow
             id="auto-sync-enabled"
@@ -464,7 +469,7 @@ export function SettingsScreen({
           </p>
         )}
 
-        <SectionRule label={copy.settings.kickerPrivacy} />
+        <SectionRule icon={ShieldCheck} label={copy.settings.kickerPrivacy} />
         <RowLink
           icon={EyeOff}
           title={copy.settings.ignoredRow}
@@ -492,7 +497,10 @@ export function SettingsScreen({
 
         <MemorySection canFind={!!accessToken} />
 
-        <SectionRule label={copy.settings.kickerAccount} />
+        <SectionRule
+          icon={CircleUserRound}
+          label={copy.settings.kickerAccount}
+        />
         <p className="text-xs text-muted-foreground">
           {copy.settings.signedInVia(hostFromUrl(portalUrl) ?? portalUrl)}
         </p>
@@ -505,7 +513,11 @@ export function SettingsScreen({
             onClick={switchAccount}
           >
             {!switching && (
-              <ArrowRightLeft className="size-4" strokeWidth={1.75} />
+              <ArrowRightLeft
+                aria-hidden="true"
+                className="size-ci-icon-size"
+                strokeWidth={1.75}
+              />
             )}
             {copy.settings.switch}
           </LoadingButton>
@@ -515,7 +527,11 @@ export function SettingsScreen({
             className="flex-1 popup-hit border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
             onClick={signOut}
           >
-            <LogOut className="size-4" strokeWidth={1.75} />
+            <LogOut
+              aria-hidden="true"
+              className="size-ci-icon-size"
+              strokeWidth={1.75}
+            />
             {copy.settings.signOut}
           </Button>
         </div>
@@ -530,7 +546,10 @@ export function SettingsScreen({
       <>
         {ERROR_REPORTING_COMPILED_IN && (
           <>
-            <SectionRule label={copy.settings.kickerPrivacy} />
+            <SectionRule
+              icon={ShieldCheck}
+              label={copy.settings.kickerPrivacy}
+            />
             <TelemetryRow />
           </>
         )}
@@ -545,7 +564,7 @@ export function SettingsScreen({
       title={copy.settings.title}
       back
       footer={
-        <p className="text-center text-xxs text-muted-foreground">
+        <p className="text-center text-xs text-muted-foreground">
           {copy.app.title} v{browser.runtime.getManifest().version}
         </p>
       }

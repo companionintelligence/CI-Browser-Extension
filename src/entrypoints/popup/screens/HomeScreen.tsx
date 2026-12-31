@@ -44,7 +44,11 @@ export function HomeScreen({
                 onClick={() => push("activity")}
                 className="relative"
               >
-                <History className="size-4" strokeWidth={1.75} />
+                <History
+                  aria-hidden="true"
+                  className="size-ci-icon-size-lg"
+                  strokeWidth={1.75}
+                />
                 {activityAttention && (
                   <span
                     aria-hidden="true"
@@ -63,7 +67,11 @@ export function HomeScreen({
                 aria-label={copy.home.settingsLabel}
                 onClick={() => push("settings")}
               >
-                <Settings className="size-4" strokeWidth={1.75} />
+                <Settings
+                  aria-hidden="true"
+                  className="size-ci-icon-size-lg"
+                  strokeWidth={1.75}
+                />
               </Button>
             </Tooltip.Trigger>
             <Tooltip.Content>{copy.home.settingsLabel}</Tooltip.Content>

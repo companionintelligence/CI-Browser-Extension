@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button, useToast } from "@ci/shadcn";
 import { ChevronLeft } from "@ci/shadcn/icons";
-import logo from "@/assets/logo.png";
 import { copy } from "../copy";
 import { useRouter } from "../routes";
 import { StatusDot, type DotTone } from "./StatusDot";
@@ -49,7 +48,7 @@ export function PopupHeader({
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/85 px-2 backdrop-blur-sm">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-ci-icon-gap border-b border-border bg-card px-ci-panel-padding text-card-foreground">
       {back ? (
         <Button
           variant="ghost"
@@ -57,20 +56,24 @@ export function PopupHeader({
           aria-label={copy.common.back}
           onClick={pop}
         >
-          <ChevronLeft className="size-4" strokeWidth={1.75} />
+          <ChevronLeft
+            className="size-ci-icon-size-lg"
+            aria-hidden="true"
+            strokeWidth={1.75}
+          />
         </Button>
       ) : (
-        <span className="relative ml-1 shrink-0">
+        <span className="relative shrink-0">
           <img
-            src={logo}
+            src="/icon/96.png"
             alt=""
-            className="size-5 rounded-sm"
+            className="size-7 rounded-full dark:bg-foreground dark:p-0.5"
             draggable={false}
           />
           {status && (
             <StatusDot
               tone={status}
-              className="absolute -right-0.5 -bottom-0.5 ring-2 ring-background"
+              className="absolute -right-0.5 -bottom-0.5 ring-2 ring-card"
             />
           )}
         </span>
@@ -79,7 +82,7 @@ export function PopupHeader({
         ref={titleRef}
         tabIndex={-1}
         onClick={back ? undefined : handleTitleClick}
-        className="min-w-0 flex-1 truncate text-sm font-semibold select-none outline-none"
+        className="min-w-0 flex-1 text-base leading-tight font-semibold text-balance select-none outline-none"
       >
         {title}
       </h1>

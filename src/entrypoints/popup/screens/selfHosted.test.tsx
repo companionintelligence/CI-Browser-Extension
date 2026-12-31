@@ -17,7 +17,6 @@ import { MemoryAddressScreen } from "./MemoryAddressScreen";
 import { PickMemoryScreen } from "./PickMemoryScreen";
 
 jest.mock("@/lib/telemetry/buildEnv", () => ({ BUILD_TELEMETRY_ENV: {} }));
-jest.mock("@/assets/logo.png", () => "logo.png");
 // App imports its theme through the "@/" alias, which jest.config maps before
 // its CSS rule.
 jest.mock("@/theme.css", () => ({}));

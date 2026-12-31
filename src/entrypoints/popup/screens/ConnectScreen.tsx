@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Spinner, Tooltip } from "@ci/shadcn";
-import { CloudUpload, ExternalLink, SearchX, Settings } from "@ci/shadcn/icons";
+import {
+  CloudUpload,
+  ExternalLink,
+  RefreshCw,
+  SearchX,
+  Server,
+  Settings,
+} from "@ci/shadcn/icons";
 import { copy } from "../copy";
 import { useRouter } from "../routes";
 import { useCiState } from "../hooks/useCiState";
@@ -97,10 +104,12 @@ export function ConnectScreen({
       className="w-full popup-hit"
       onClick={() => void recheck()}
     >
+      <RefreshCw aria-hidden="true" strokeWidth={1.75} />
       {copy.connect.check}
     </Button>
   ) : (
     <BrandButton className="w-full" onClick={() => void recheck()}>
+      <RefreshCw aria-hidden="true" strokeWidth={1.75} />
       {copy.connect.check}
     </BrandButton>
   );
@@ -118,7 +127,11 @@ export function ConnectScreen({
               aria-label={copy.home.settingsLabel}
               onClick={() => push("settings")}
             >
-              <Settings className="size-4" strokeWidth={1.75} />
+              <Settings
+                aria-hidden="true"
+                className="size-ci-icon-size-lg"
+                strokeWidth={1.75}
+              />
             </Button>
           </Tooltip.Trigger>
           <Tooltip.Content>{copy.home.settingsLabel}</Tooltip.Content>
@@ -132,7 +145,7 @@ export function ConnectScreen({
           </p>
         ) : undefined
       }
-      bodyClassName="flex min-h-[360px] flex-col items-center justify-center gap-3 px-4 text-center"
+      bodyClassName="flex min-h-[360px] flex-col items-center justify-center-safe text-center"
     >
       {busy ? (
         <>
@@ -189,6 +202,7 @@ export function ConnectScreen({
             className="popup-hit text-muted-foreground"
             onClick={() => push("memory")}
           >
+            <Server aria-hidden="true" strokeWidth={1.75} />
             {copy.memoryAddress.ownMemory}
           </Button>
         </>

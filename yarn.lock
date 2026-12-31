@@ -490,8 +490,8 @@ __metadata:
   dependencies:
     "@ci/shadcn": "workspace:*"
     "@companionintelligence/assets": "npm:^1.0.0"
-    "@companionintelligence/config": "npm:^1.0.0"
-    "@companionintelligence/tokens": "npm:^1.0.0"
+    "@companionintelligence/config": "npm:^1.9.0"
+    "@companionintelligence/tokens": "npm:^1.9.0"
     "@eslint/js": "npm:^9.27.0"
     "@fontsource/manrope": "npm:^5.2.8"
     "@reduxjs/toolkit": "npm:^2.8.2"
@@ -538,7 +538,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@ci/shadcn@workspace:packages/shadcn"
   dependencies:
-    "@companionintelligence/tokens": "npm:^1.0.0"
+    "@companionintelligence/tokens": "npm:^1.9.0"
     "@hookform/resolvers": "npm:^5.1.0"
     "@radix-ui/react-accordion": "npm:^1.2.11"
     "@radix-ui/react-alert-dialog": "npm:^1.1.14"
@@ -599,12 +599,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@companionintelligence/config@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "@companionintelligence/config@npm:1.0.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Fconfig%2F1.0.0%2F0b4d599d17d4c66c1f8c7d6fe2f5f631395e0bd8"
+"@companionintelligence/config@npm:^1.9.0":
+  version: 1.9.0
+  resolution: "@companionintelligence/config@npm:1.9.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Fconfig%2F1.9.0%2F444305c94c9ed4406209f2746014148fd4732136"
   dependencies:
-    "@companionintelligence/content": "npm:1.0.0"
-    "@companionintelligence/tokens": "npm:1.0.0"
+    "@companionintelligence/content": "npm:1.6.0"
+    "@companionintelligence/tokens": "npm:1.9.0"
     "@eslint/js": "npm:^9.9.0"
     eslint-config-prettier: "npm:^9.1.0"
     eslint-plugin-react: "npm:^7.35.0"
@@ -616,23 +616,23 @@ __metadata:
     prettier: ">=3"
     typescript: ">=5.4"
   bin:
-    ci-brand-context: bin/ci-brand-context.mjs
-    ci-lint-canon: bin/lint-canon.mjs
-  checksum: 10c0/fb89e0fdc92c8afceb0c6ffe0409a6450940fada28ec8b43279f6f264e3deb57914243a5f7e749be889b84e1e2d70a13fb7f5c4d9af0cbb4ac5ab1ff3788c1bb
+    ci-brand-context: dist/ci-brand-context.js
+    ci-lint-canon: dist/lint-canon.js
+  checksum: 10c0/88b13630c896c5f9eb8dc9501b7f03cc6ef8beffa8071989bc1c8bf45d516d1b13cdabf313170e3ff4e0d420254038543a8619274fd470a31841d4b23ac594e9
   languageName: node
   linkType: hard
 
-"@companionintelligence/content@npm:1.0.0":
-  version: 1.0.0
-  resolution: "@companionintelligence/content@npm:1.0.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Fcontent%2F1.0.0%2F5fb5920adeee4e3790155bcd234402e456449a8f"
-  checksum: 10c0/121460961444b2f8b1f12df49053ecabe8cd78f5cd4f85f47a8a5dd17b88589816bb32145bf46f4452504004fb810d2eb114fee1014ab51053509399690a75ee
+"@companionintelligence/content@npm:1.6.0":
+  version: 1.6.0
+  resolution: "@companionintelligence/content@npm:1.6.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Fcontent%2F1.6.0%2F5475884dba33e79137ea5899beb95b68e0c243e6"
+  checksum: 10c0/840c77064611b3ea5848149c39f941cc9aec0489ca0368b6d76542d69dc8985b08e23a875be855ef8fc7f7c3652ab4dbf687cc178e84afccc9dac255a2a5ba6d
   languageName: node
   linkType: hard
 
-"@companionintelligence/tokens@npm:1.0.0, @companionintelligence/tokens@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "@companionintelligence/tokens@npm:1.0.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Ftokens%2F1.0.0%2F1309ff378ef3fa625ff706f217d1635fa93785c6"
-  checksum: 10c0/4332b82221fcdd736827a915767e7daca13266d8f8b4d3abbd9df55ea2d133e966abdc8ea6b0ac9c8f16990ffb104bae61a4bd3ba79ae0e01ad55a5731c61ec6
+"@companionintelligence/tokens@npm:1.9.0, @companionintelligence/tokens@npm:^1.9.0":
+  version: 1.9.0
+  resolution: "@companionintelligence/tokens@npm:1.9.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Ftokens%2F1.9.0%2F674f0f07aeb12ad535addce3c4e1bf94f830247e"
+  checksum: 10c0/746bde26985547d877de7bc629f1b5c8b4cce71da5492da5a1d6739317add578400d6b29b44a54c9c0f67f02fddeb4300d89caa56126540fbc399c70a6671c74
   languageName: node
   linkType: hard
 

@@ -113,7 +113,7 @@ export const copy = {
     registerFailedDetail: "Setup didn't finish",
     queue: "Waiting to upload",
     queueDetail: (n: number) =>
-      `${n} item${n === 1 ? "" : "s"} retry automatically`,
+      `${n} item${n === 1 ? "" : "s"} will retry automatically`,
     lastFailed: "Last sync had a problem",
     lastFailedDetail: "See Sync activity",
     paused: "Capture paused",
