@@ -251,7 +251,16 @@ async function drainCaptureQueueOnce(
     }));
     // The queue can expire while the worker is asleep. Send exactly the
     // persisted survivors, in the order used for receipt indices.
-    const queued = await writeQueue(identified);
+    let queued = await writeQueue(identified);
+    // The storage commit itself can cross the age cutoff. The queue is
+    // oldest-first and each pass removes at least one expired record.
+    while (queued.length) {
+      const now = Date.now();
+      if (now - queued[0].queuedAt <= QUEUE_LIMITS.maxAgeMs) break;
+      queued = await writeQueue(
+        queued.filter((entry) => now - entry.queuedAt <= QUEUE_LIMITS.maxAgeMs),
+      );
+    }
 
     return { queued, trimmed: identified.length - queued.length };
   });
@@ -301,26 +310,30 @@ async function drainCaptureQueueOnce(
 
         return [attempted];
       });
-      await writeQueue(remaining);
-
+      const saved = await writeQueue(remaining);
+      const requeued = saved.filter((entry) => positions.has(entry.id)).length;
       return {
         sent: accepted.size,
-        requeued: rejected.size - dropped,
-        dropped,
+        requeued,
+        dropped: rejected.size - requeued,
+        exhausted: dropped,
       };
     });
 
-    if (result.dropped > 0) {
+    if (result.exhausted > 0) {
       console.warn(
-        `Capture retry drain discarded ${result.dropped} server-rejected capture(s) after ${MAX_CAPTURE_ATTEMPTS} attempts.`,
+        `Capture retry drain discarded ${result.exhausted} server-rejected capture(s) after ${MAX_CAPTURE_ATTEMPTS} attempts.`,
       );
     }
 
-    return { ...result, dropped: trimmed + result.dropped };
+    return {
+      sent: result.sent,
+      requeued: result.requeued,
+      dropped: trimmed + result.dropped,
+    };
   } catch (error) {
     const countRejection = isRecordRejection(error);
     const result = await mutateQueue(async () => {
-      let dropped = 0;
       const current = await getQueuedCaptures();
       const remaining = current.flatMap((entry) => {
         if (!positions.has(entry.id)) {
@@ -331,16 +344,15 @@ async function drainCaptureQueueOnce(
           ? { ...entry, attempts: entry.attempts + 1 }
           : entry;
         if (attempted.attempts >= MAX_CAPTURE_ATTEMPTS) {
-          dropped++;
-
           return [];
         }
 
         return [attempted];
       });
-      await writeQueue(remaining);
-
-      return { sent: 0, requeued: queued.length - dropped, dropped };
+      // A separate enqueue can trim this batch while the request is in flight.
+      const saved = await writeQueue(remaining);
+      const requeued = saved.filter((entry) => positions.has(entry.id)).length;
+      return { sent: 0, requeued, dropped: queued.length - requeued };
     });
     console.warn(
       `Capture retry drain failed; ${result.requeued} queued, ${result.dropped} dropped:`,

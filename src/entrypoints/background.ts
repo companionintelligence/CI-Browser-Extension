@@ -428,22 +428,33 @@ async function postBrowserCaptures(
       )
     : allowed;
 
+  // Credential resolution and fallback can both outlive a settings change.
+  // Retry under the current rules so the receipt still refers to the same batch.
+  const upload = (credential: string) => {
+    if (
+      store.getState().ciState.serverURL !== serverURL ||
+      applyIgnoreList(allowed).length !== allowed.length
+    ) {
+      throw new Error(
+        "Memory or capture exclusions changed during authentication",
+      );
+    }
+    return sendBrowserCaptures(serverURL, credential, batch);
+  };
   try {
-    const result = await sendBrowserCaptures(serverURL, token, batch).catch(
-      async (error: unknown) => {
-        // An older Hub gateway refuses ML-DSA-65 tokens: retry once with an
-        // Ed25519 one. A refusal of that retry is not retried.
-        const retryToken =
-          error instanceof Error && /HTTP 401\b/.test(error.message)
-            ? await memoryConnection.fallBackToEd25519(serverURL, token)
-            : null;
-        if (!retryToken) {
-          throw error;
-        }
+    const result = await upload(token).catch(async (error: unknown) => {
+      // An older Hub gateway refuses ML-DSA-65 tokens: retry once with an
+      // Ed25519 one. A refusal of that retry is not retried.
+      const retryToken =
+        error instanceof Error && /HTTP 401\b/.test(error.message)
+          ? await memoryConnection.fallBackToEd25519(serverURL, token)
+          : null;
+      if (!retryToken) {
+        throw error;
+      }
 
-        return sendBrowserCaptures(serverURL, retryToken, batch);
-      },
-    );
+      return upload(retryToken);
+    });
     const rejectedIndices = result.rejectedIndices.map(
       (index) => originalIndices[index],
     );
@@ -497,7 +508,10 @@ function applyIgnoreList(activities: BrowserActivity[]): BrowserActivity[] {
 async function postLiveCapture(activities: BrowserActivity[]): Promise<void> {
   // Persist before the network request: an MV3 worker can stop without running
   // the catch block that used to enqueue failed one-shot captures.
-  await enqueueCaptures(activities);
+  // Bookmarks, highlights and downloads can arrive before settings hydrate.
+  // Do not persist excluded content while offline or awaiting sign-in.
+  await settingsReady;
+  await enqueueCaptures(applyIgnoreList(activities));
   if (!store.getState().ciState.serverURL) {
     return;
   }
