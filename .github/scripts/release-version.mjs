@@ -8,10 +8,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { isMain, runMain, setOutput } from "./lib/actions.mjs";
-import { checkStoreVersion, parseReleaseTag } from "./lib/version.mjs";
+import { parseReleaseTag } from "./lib/version.mjs";
 
 export function releaseVersion({ packageVersion, releaseTag }) {
-  const version = checkStoreVersion(packageVersion);
+  // Store archives may have a fourth component, but new builds use X.Y.Z.
+  const version = parseReleaseTag(`v${packageVersion}`);
   if (releaseTag && parseReleaseTag(releaseTag) !== version) {
     throw new Error(
       `Tag ${releaseTag} does not match package version ${version}.`,

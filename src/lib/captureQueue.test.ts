@@ -118,6 +118,52 @@ describe("captureQueue", () => {
     );
   });
 
+  it("rechecks expiry if persisting the snapshot crosses the cutoff", async () => {
+    const now = 1_700_000_000_000;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+    await enqueueCaptures([activity("https://old.test")]);
+    clock.mockReturnValue(now + QUEUE_LIMITS.maxAgeMs);
+    const fresh = activity("https://fresh.test");
+    await enqueueCaptures([fresh]);
+    const storage = browser.storage.local;
+    const save = storage.set.bind(storage);
+    jest.mocked(storage.set).mockImplementationOnce(async (items) => {
+      await save(items);
+      clock.mockReturnValue(now + QUEUE_LIMITS.maxAgeMs + 1);
+    });
+    const send = jest.fn();
+    expect(await drainCaptureQueue(send)).toEqual({
+      sent: 1,
+      requeued: 0,
+      dropped: 1,
+    });
+    expect(send).toHaveBeenCalledWith([fresh]);
+    expect(await getQueuedCaptures()).toEqual([]);
+  });
+
+  it.each(["offline", "partial"])(
+    "reports what is actually retained when a record expires during an %s retry",
+    async (outcome) => {
+      const now = 1_700_000_000_000;
+      const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+      await enqueueCaptures([activity("https://old.test")]);
+      clock.mockReturnValue(now + QUEUE_LIMITS.maxAgeMs);
+      const result = await drainCaptureQueue(async () => {
+        clock.mockReturnValue(now + QUEUE_LIMITS.maxAgeMs + 1);
+        await enqueueCaptures([activity("https://unrelated.test")]);
+        if (outcome === "offline") {
+          throw new Error("offline");
+        }
+
+        return { acceptedIndices: [], rejectedIndices: [0] };
+      });
+      expect(result).toEqual({ sent: 0, requeued: 0, dropped: 1 });
+      expect((await getQueuedCaptures()).map((e) => e.activity.url)).toEqual([
+        "https://unrelated.test",
+      ]);
+    },
+  );
+
   it("never sends a queue that expired while the worker was asleep", async () => {
     const start = 1_700_000_000_000;
     const clock = jest.spyOn(Date, "now").mockReturnValue(start);

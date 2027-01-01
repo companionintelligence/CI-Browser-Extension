@@ -35,11 +35,15 @@ import {
 import { parseReleaseTag } from "./lib/version.mjs";
 import { checksumLines, sha256 } from "./artifacts.mjs";
 
+// Keep the existing store identities and download filenames. GitHub uses the
+// product name from the README so a release is identifiable outside this repo.
+const releaseTitle = (tag) => `Companion Intelligence Browser Extension ${tag}`;
+
 export function releaseNotes(tag) {
   const file = (kind) => `\`${releaseAsset(tag, kind)}\``;
 
   return [
-    `Release ${tag}`,
+    releaseTitle(tag),
     "",
     "| File | Use |",
     "|---|---|",
@@ -121,7 +125,7 @@ export function publishRelease({ gh, repo, tag, commit, files, work }) {
       repo,
       "--verify-tag",
       "--title",
-      `Release ${tag}`,
+      releaseTitle(tag),
       "--notes-file",
       notes,
     ]);
