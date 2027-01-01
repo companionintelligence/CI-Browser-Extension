@@ -24,7 +24,8 @@
 import type { TelemetryEnv } from "./settings";
 
 export const BUILD_TELEMETRY_ENV: TelemetryEnv = {
-  SENTRY_DSN: import.meta.env.WXT_SENTRY_DSN,
+  // CI passes an empty DSN to untagged builds. Review builds omit it entirely.
+  SENTRY_DSN: import.meta.env.WXT_SENTRY_DSN || undefined,
   SENTRY_ENV: import.meta.env.WXT_SENTRY_ENV,
   SENTRY_RELEASE: import.meta.env.WXT_SENTRY_RELEASE,
   CI_TELEMETRY: import.meta.env.WXT_CI_TELEMETRY,

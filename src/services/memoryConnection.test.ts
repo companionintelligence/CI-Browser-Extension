@@ -32,10 +32,10 @@ const OTHER_RESOURCE = "urn:ci:device:sh-11111111-2222-3333-4444-555555555555";
 
 const SELECTION = { url: MEMORY, resource: RESOURCE, name: "Home server" };
 
+// The mock issuer and assertions must use the same expiry across async calls.
+const fixtureExpiry = Math.floor(Date.now() / 1000) + 3600;
 const jwt = (aud: string | string[]) =>
-  `h.${Buffer.from(
-    JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 3600 }),
-  ).toString("base64url")}.s`;
+  `h.${Buffer.from(JSON.stringify({ aud, exp: fixtureExpiry })).toString("base64url")}.s`;
 const addressed = (resource: string) => jwt(["ci-browser-extension", resource]);
 const PLAIN = jwt("ci-browser-extension");
 
