@@ -17,7 +17,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { collect, verify } from "./artifacts.mjs";
-import { publishRelease, stageAssets } from "./github-release.mjs";
+import { publishRelease, releaseNotes, stageAssets } from "./github-release.mjs";
 import {
   BUILT,
   packageFile,
@@ -64,6 +64,13 @@ test("versions: tags must be store versions", () => {
 
   assert.equal(checkStoreVersion("1.6.4.2"), "1.6.4.2");
   assert.throws(() => checkStoreVersion("1.6.4-beta"));
+});
+
+test("require bare product versions even for dry runs and label releases consistently", () => {
+  for (const packageVersion of ["1.7", "1.7.1.2", "v1.7.1", "1.07.1"]) {
+    assert.throws(() => releaseVersion({ packageVersion, releaseTag: "" }));
+  }
+  assert.match(releaseNotes("v1.7.1"), /^Companion Intelligence Browser Extension v1\.7\.1\n/);
 });
 
 test("versions: a tag must match package.json; artifacts name the run and attempt", () => {
