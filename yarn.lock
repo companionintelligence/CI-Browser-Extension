@@ -491,7 +491,7 @@ __metadata:
     "@ci/shadcn": "workspace:*"
     "@companionintelligence/assets": "npm:^1.0.0"
     "@companionintelligence/config": "npm:^1.9.0"
-    "@companionintelligence/tokens": "npm:^1.9.0"
+    "@companionintelligence/tokens": "npm:^1.10.0"
     "@eslint/js": "npm:^9.27.0"
     "@fontsource/manrope": "npm:^5.2.8"
     "@reduxjs/toolkit": "npm:^2.8.2"
@@ -538,7 +538,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@ci/shadcn@workspace:packages/shadcn"
   dependencies:
-    "@companionintelligence/tokens": "npm:^1.9.0"
+    "@companionintelligence/tokens": "npm:^1.10.0"
     "@hookform/resolvers": "npm:^5.1.0"
     "@radix-ui/react-accordion": "npm:^1.2.11"
     "@radix-ui/react-alert-dialog": "npm:^1.1.14"
@@ -629,10 +629,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@companionintelligence/tokens@npm:1.9.0, @companionintelligence/tokens@npm:^1.9.0":
+"@companionintelligence/tokens@npm:1.9.0":
   version: 1.9.0
   resolution: "@companionintelligence/tokens@npm:1.9.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Ftokens%2F1.9.0%2F674f0f07aeb12ad535addce3c4e1bf94f830247e"
   checksum: 10c0/746bde26985547d877de7bc629f1b5c8b4cce71da5492da5a1d6739317add578400d6b29b44a54c9c0f67f02fddeb4300d89caa56126540fbc399c70a6671c74
+  languageName: node
+  linkType: hard
+
+"@companionintelligence/tokens@npm:^1.10.0":
+  version: 1.10.0
+  resolution: "@companionintelligence/tokens@npm:1.10.0::__archiveUrl=https%3A%2F%2Fnpm.pkg.github.com%2Fdownload%2F%40companionintelligence%2Ftokens%2F1.10.0%2F06b0bf4daf5e11486badc43c944266b3e0db6c79"
+  checksum: 10c0/ff7b7aa692ffc26b82ba62c6d2e14a389f34e0808828b4faa24d11f6706b28bd64ad841e8e6aa9f55453136335c037d11dec47ec031bd152c2c84de47958417c
   languageName: node
   linkType: hard
 

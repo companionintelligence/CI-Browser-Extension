@@ -54,6 +54,7 @@ export function PopupHeader({
           variant="ghost"
           size="icon-sm"
           aria-label={copy.common.back}
+          title={copy.common.back}
           onClick={pop}
         >
           <ChevronLeft
