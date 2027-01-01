@@ -253,6 +253,13 @@ describe("Signed-in state", () => {
 
     expect(screen.queryByText(copy.welcome.cta)).toBeNull();
     expect(screen.getByText(copy.home.kickerSync)).toBeTruthy();
+    for (const name of [copy.home.activityLabel, copy.home.settingsLabel]) {
+      const action = screen.getByRole("button", { name });
+      expect(action.classList.contains("ci-icon-button")).toBe(true);
+      expect(action.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+        "true",
+      );
+    }
   });
 
   it("goes to Welcome when the key is for another Memory", () => {

@@ -48,7 +48,7 @@
   },
   "dependencies": {
     "@ci/shadcn": "workspace:*",
-    "@companionintelligence/tokens": "^1.9.0",
+    "@companionintelligence/tokens": "^1.10.0",
     "@fontsource/manrope": "^5.2.8",
     "@reduxjs/toolkit": "^2.8.2",
     "@sentry/browser": "^10.69.0",

@@ -87,15 +87,19 @@ html.popup-mobile .popup-copy-wide {
 
 /*
  * Touch targets: 44px, the Apple HIG and WCAG 2.5.5 minimum.
- * - Icon buttons (size-8, which includes the header buttons) reach 44px square.
+ * - Icon buttons (including the header actions) reach 44px square.
  *   Primary CTAs, selects, and anything marked popup-hit reach 44px in height.
  *   A min-height is used, so a control that is already taller keeps its height.
  * - popup-hit-area grows a small control's hit box with a pseudo-element, so a
  *   switch or an inline link keeps its look and its layout.
  */
-html.popup-mobile button.size-8 {
-  width: 44px;
-  height: 44px;
+/* The popup's 15px root makes the shared 2.75rem target smaller than 44px. */
+html.popup-mobile {
+  --ci-icon-button-size: 44px;
+}
+
+html:not(.popup-mobile) .ci-icon-button {
+  --ci-icon-button-size: 2.5rem;
 }
 
 html.popup-mobile [data-slot="select-trigger"],

@@ -2,6 +2,7 @@
 @import "@@/node_modules/tw-animate-css/dist/tw-animate.css";
 
 @import "@companionintelligence/tokens/globals.css";
+@import "@companionintelligence/tokens/icon-button.css" layer(components);
 @import "@companionintelligence/tokens/colorways.css";
 
 @plugin "@tailwindcss/typography";
