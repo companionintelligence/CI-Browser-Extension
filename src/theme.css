@@ -9,6 +9,9 @@
 @config "../tailwind.config.mjs";
 
 @source "../packages/shadcn";
+/* WXT leaves tests out of Firefox review sources. Test strings must not generate popup styles. */
+@source not "./**/*.test.{ts,tsx}";
+@source not "./__tests__";
 
 @layer base {
   * {
