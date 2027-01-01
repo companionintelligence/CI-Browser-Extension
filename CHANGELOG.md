@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.2] - 2027-01-01
+
+### Changed
+- The popup uses shared Companion colors, spacing and icon sizes. Buttons
+  are easier to tap on small screens and show keyboard focus.
+
+### Fixed
+- After an outage, retries now send only captures still in the queue.
+  Expired entries stay discarded, and partial acknowledgments apply to the
+  correct records even when the browser restarts.
+
 ## [1.7.1] - 2026-12-28
 
 ### Changed
@@ -268,7 +279,8 @@ capture-expansion work.
 - Initial release: browsing-history capture to a private CI Server with
   token-based authentication.
 
-[Unreleased]: https://github.com/companionintelligence/CI-Browser-Extension/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/companionintelligence/CI-Browser-Extension/compare/v1.7.2...HEAD
+[1.7.2]: https://github.com/companionintelligence/CI-Browser-Extension/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/companionintelligence/CI-Browser-Extension/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/companionintelligence/CI-Browser-Extension/compare/v1.6.4...v1.7.0
 [1.6.4]: https://github.com/companionintelligence/CI-Browser-Extension/compare/v1.6.3...v1.6.4
