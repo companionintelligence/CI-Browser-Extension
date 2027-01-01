@@ -127,7 +127,7 @@ export function boundQueue(
 }
 
 /** Keep the queue inside its limits, warning once per trim with counts only. */
-async function writeQueue(entries: QueuedCapture[]): Promise<void> {
+async function writeQueue(entries: QueuedCapture[]): Promise<QueuedCapture[]> {
   const bounded = boundQueue(entries, Date.now());
   const dropped =
     bounded.droppedByAge + bounded.droppedByCount + bounded.droppedByBytes;
@@ -140,6 +140,8 @@ async function writeQueue(entries: QueuedCapture[]): Promise<void> {
   }
 
   await browser.storage.local.set({ [CAPTURE_QUEUE_KEY]: bounded.entries });
+
+  return bounded.entries;
 }
 
 // Browser storage has no compare-and-swap. Serialize each read/modify/write so
@@ -236,10 +238,10 @@ async function drainCaptureQueueOnce(
     activities: BrowserActivity[],
   ) => Promise<void | { acceptedIndices: number[]; rejectedIndices: number[] }>,
 ): Promise<DrainResult> {
-  const queued = await mutateQueue(async () => {
+  const { queued, trimmed } = await mutateQueue(async () => {
     const entries = await getQueuedCaptures();
     if (entries.length === 0) {
-      return entries;
+      return { queued: entries, trimmed: 0 };
     }
 
     // Migrate entries saved before queue IDs existed before the network call.
@@ -247,12 +249,14 @@ async function drainCaptureQueueOnce(
       ...entry,
       id: entry.id ?? captureId(),
     }));
-    await writeQueue(identified);
+    // The queue can expire while the worker is asleep. Send exactly the
+    // persisted survivors, in the order used for receipt indices.
+    const queued = await writeQueue(identified);
 
-    return identified;
+    return { queued, trimmed: identified.length - queued.length };
   });
   if (queued.length === 0) {
-    return { sent: 0, requeued: 0, dropped: 0 };
+    return { sent: 0, requeued: 0, dropped: trimmed };
   }
 
   const positions = new Map(queued.map((entry, index) => [entry.id, index]));
@@ -312,7 +316,7 @@ async function drainCaptureQueueOnce(
       );
     }
 
-    return result;
+    return { ...result, dropped: trimmed + result.dropped };
   } catch (error) {
     const countRejection = isRecordRejection(error);
     const result = await mutateQueue(async () => {
@@ -343,6 +347,6 @@ async function drainCaptureQueueOnce(
       error,
     );
 
-    return result;
+    return { ...result, dropped: trimmed + result.dropped };
   }
 }
