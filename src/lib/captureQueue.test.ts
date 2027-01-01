@@ -151,7 +151,10 @@ describe("captureQueue", () => {
       const result = await drainCaptureQueue(async () => {
         clock.mockReturnValue(now + QUEUE_LIMITS.maxAgeMs + 1);
         await enqueueCaptures([activity("https://unrelated.test")]);
-        if (outcome === "offline") throw new Error("offline");
+        if (outcome === "offline") {
+          throw new Error("offline");
+        }
+
         return { acceptedIndices: [], rejectedIndices: [0] };
       });
       expect(result).toEqual({ sent: 0, requeued: 0, dropped: 1 });

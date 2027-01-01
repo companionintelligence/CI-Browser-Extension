@@ -439,8 +439,10 @@ async function postBrowserCaptures(
         "Memory or capture exclusions changed during authentication",
       );
     }
+
     return sendBrowserCaptures(serverURL, credential, batch);
   };
+
   try {
     const result = await upload(token).catch(async (error: unknown) => {
       // An older Hub gateway refuses ML-DSA-65 tokens: retry once with an

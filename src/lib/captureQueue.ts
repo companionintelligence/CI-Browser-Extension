@@ -256,7 +256,10 @@ async function drainCaptureQueueOnce(
     // oldest-first and each pass removes at least one expired record.
     while (queued.length) {
       const now = Date.now();
-      if (now - queued[0].queuedAt <= QUEUE_LIMITS.maxAgeMs) break;
+      if (now - queued[0].queuedAt <= QUEUE_LIMITS.maxAgeMs) {
+        break;
+      }
+
       queued = await writeQueue(
         queued.filter((entry) => now - entry.queuedAt <= QUEUE_LIMITS.maxAgeMs),
       );
@@ -312,6 +315,7 @@ async function drainCaptureQueueOnce(
       });
       const saved = await writeQueue(remaining);
       const requeued = saved.filter((entry) => positions.has(entry.id)).length;
+
       return {
         sent: accepted.size,
         requeued,
@@ -352,6 +356,7 @@ async function drainCaptureQueueOnce(
       // A separate enqueue can trim this batch while the request is in flight.
       const saved = await writeQueue(remaining);
       const requeued = saved.filter((entry) => positions.has(entry.id)).length;
+
       return { sent: 0, requeued, dropped: queued.length - requeued };
     });
     console.warn(
