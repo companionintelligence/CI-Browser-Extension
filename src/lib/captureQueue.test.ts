@@ -15,7 +15,10 @@ const memory = new Map<string, unknown>();
 
 beforeEach(() => {
   memory.clear();
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  jest
+    .spyOn(console, "warn")
+    .mockClear()
+    .mockImplementation(() => {});
   (global as { browser?: unknown }).browser = {
     storage: {
       local: {
@@ -113,6 +116,82 @@ describe("captureQueue", () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("1 past the age limit"),
     );
+  });
+
+  it("never sends a queue that expired while the worker was asleep", async () => {
+    const start = 1_700_000_000_000;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(start);
+    await enqueueCaptures([activity("https://expired.test")]);
+    clock.mockReturnValue(start + QUEUE_LIMITS.maxAgeMs + 1);
+
+    const send = jest.fn();
+    const result = await drainCaptureQueue(send);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(await getQueuedCaptures()).toEqual([]);
+    expect(result).toEqual({ sent: 0, requeued: 0, dropped: 1 });
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("1 past the age limit"),
+    );
+  });
+
+  it("applies partial receipts to the retained snapshot after a restart", async () => {
+    const now = 1_700_000_000_000;
+    jest.spyOn(Date, "now").mockReturnValue(now);
+    const cutoff = now - QUEUE_LIMITS.maxAgeMs;
+    const expired = activity("https://expired.test");
+    const boundary = activity("https://boundary.test");
+    const fresh = activity("https://fresh.test");
+    // Older workers stored entries without IDs. The drain must persist the
+    // migrated, sorted survivors before assigning upload receipt positions.
+    memory.set(CAPTURE_QUEUE_KEY, [
+      { activity: expired, attempts: 0, queuedAt: cutoff - 1 },
+      { activity: fresh, attempts: 1, queuedAt: now },
+      { activity: boundary, attempts: 0, queuedAt: cutoff },
+    ]);
+
+    let persisted: BrowserActivity[] = [];
+    const send = jest.fn(async () => {
+      persisted = (await getQueuedCaptures()).map((e) => e.activity);
+
+      return { acceptedIndices: [0], rejectedIndices: [1] };
+    });
+    const result = await drainCaptureQueue(send);
+
+    expect(send).toHaveBeenCalledWith([boundary, fresh]);
+    expect(persisted).toEqual([boundary, fresh]);
+    expect(result).toEqual({ sent: 1, requeued: 1, dropped: 1 });
+    expect(await getQueuedCaptures()).toEqual([
+      { id: expect.any(String), activity: fresh, attempts: 2, queuedAt: now },
+    ]);
+  });
+
+  it("does not requeue expired entries when the retry fails", async () => {
+    const now = 1_700_000_000_000;
+    jest.spyOn(Date, "now").mockReturnValue(now);
+    const fresh = activity("https://fresh.test");
+    memory.set(CAPTURE_QUEUE_KEY, [
+      {
+        activity: activity("https://expired.test"),
+        attempts: 0,
+        queuedAt: now - QUEUE_LIMITS.maxAgeMs - 1,
+      },
+      { activity: fresh, attempts: 1, queuedAt: now },
+    ]);
+    const send = jest.fn(async () => {
+      throw new Error("offline");
+    });
+
+    expect(await drainCaptureQueue(send)).toEqual({
+      sent: 0,
+      requeued: 1,
+      dropped: 1,
+    });
+    expect(send).toHaveBeenCalledWith([fresh]);
+    expect(await getQueuedCaptures()).toEqual([
+      { id: expect.any(String), activity: fresh, attempts: 1, queuedAt: now },
+    ]);
   });
 
   it("drains to the sender and empties on success", async () => {
